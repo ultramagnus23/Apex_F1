@@ -14,6 +14,9 @@
 - Newcomer documentation: README, STATUS, ROADMAP, FAQ, glossary, getting started, methodology sections, CONTRIBUTING,
   issue and PR templates, MIT LICENSE file.
 - CI guards: documentation links and anchors, and dashboard freshness.
+- Second signal for the ERS hypothesis (`apex/analysis/ers_signal.py`, `scripts/ers_second_signal.py`): tests
+  whether laps with more clipping carry lower trap and intermediate speeds within the same driver and session, with
+  a within-group permutation test and a bootstrap interval. `apex ers` prints it per session.
 
 ### Changed
 - Case study 01 corrected: the earlier C16 and C7 claims are withdrawn as INCONCLUSIVE.

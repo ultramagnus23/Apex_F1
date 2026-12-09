@@ -223,9 +223,29 @@ def ers(
         "[dim]OBSERVED: the speed-trace feature. HYPOTHESIS: that it is electrical deployment "
         "ending. Confounders: " + "; ".join(CONFOUNDERS) + "[/dim]"
     )
+    from apex.analysis.ers_signal import all_signals, join_speeds
+
+    per_lap = pd.DataFrame(
+        [
+            {"driver_number": lc.driver_number, "lap_number": lc.lap_number, "clip_s": lc.clip_s}
+            for lc in laps
+        ]
+    )
+    signal = [r.to_dict() for r in all_signals(join_speeds(per_lap, data.laps))] if laps else []
+    for r in signal:
+        console.print(
+            f"Second signal, {r['signal']}: {r['slope_kmh_per_s']:+.2f} km/h per second of "
+            f"clipping within driver (p = {r['p_value']:.3f}, {r['n_laps']} laps): {r['verdict']}."
+        )
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{year}_{event}_{session}_ers.json".replace(" ", "_")
     path.write_text(
-        json.dumps({"events": rows, "repeatability": lift}, indent=1) + "\n", encoding="utf-8"
+        json.dumps(
+            {"events": rows, "repeatability": lift, "second_signal": signal},
+            indent=1,
+            default=str,
+        )
+        + "\n",
+        encoding="utf-8",
     )
     console.print(f"Wrote {path}")

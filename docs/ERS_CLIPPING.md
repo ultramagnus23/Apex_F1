@@ -64,6 +64,35 @@ power is the limit, but it is a hypothesis; gradient and wind differ by circuit.
 
 The change in median deceleration (+0.3 m/s²) is not distinguishable from zero.
 
+## Second signal: trap speeds (built, season run pending)
+
+If clipping costs top speed, laps with more clipping should carry lower official speed-trap and intermediate
+speeds (`st_speed`, `i1_speed`, `i2_speed`, already in every lap table). Code:
+[`apex/analysis/ers_signal.py`](../apex/analysis/ers_signal.py). Study:
+[`scripts/ers_second_signal.py`](../scripts/ers_second_signal.py).
+
+Each lap is compared only with the same driver's other laps in the same session, so car and engine differences
+cannot create the effect. The test reports the change in trap speed per second of clipping, a one-sided
+permutation p-value (clipping shuffled within driver and session) and a bootstrap interval over driver-sessions.
+The verdict is **SUPPORTS** (negative and significant), **CONTRADICTS** (positive and significant) or
+**INCONCLUSIVE**. Even SUPPORTS leaves the cause a hypothesis.
+
+| Check | Result |
+|---|---|
+| Planted −2 km/h per second of clipping in synthetic laps | Found, slope recovered within 0.4 km/h/s |
+| No effect, 20 seeds | At most 3 false calls across both directions |
+| Cars that clip more are slower on the straight, with no effect within a driver | Not called; a naive across-driver correlation would have been fooled |
+| 2026 Austin qualifying alone (65 laps) | INCONCLUSIVE for all three speeds; one session is too few |
+
+Extra confounders for this test: slipstream, track evolution between runs, per-run engine modes, wind, and the
+unpublished speed-trap position (clipping after the trap cannot lower it). `apex ers` now prints the result for a
+single session. To run the season study on the cached data:
+
+```bash
+uv run python scripts/ers_second_signal.py --year 2026 --parquet cache/parquet_2026q
+uv run python scripts/ers_second_signal.py --year 2025 --parquet cache/parquet
+```
+
 ## Limits
 
 - Qualifying only, 2025 and 2026 only. Race running (traffic, tow, different energy use) is not covered.

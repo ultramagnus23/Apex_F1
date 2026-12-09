@@ -28,7 +28,7 @@ Ordered by value for effort. Each one fits the aim: team-grade methods that stay
 
 | Order | Build | What it adds | Effort | Main risk |
 |---|---|---|---|---|
-| 1 | **Second signal for the ERS hypothesis** | Test whether laps with full-throttle deceleration also show lower speed-trap or intermediate speeds (`i1_speed`, `i2_speed`, `st_speed` are already in the lap data). A consistent second signal would strengthen or weaken the hypothesis with no new downloads. | Small | The signals may be too coarse to separate. |
+| 1 | **Second signal for the ERS hypothesis** (built; season run pending, see [ERS_CLIPPING](ERS_CLIPPING.md#second-signal-trap-speeds-built-season-run-pending)) | Test whether laps with full-throttle deceleration also show lower speed-trap or intermediate speeds (`i1_speed`, `i2_speed`, `st_speed` are already in the lap data). A consistent second signal would strengthen or weaken the hypothesis with no new downloads. | Small | The signals may be too coarse to separate. |
 | 2 | **Traffic-aware race pace** | Ingest OpenF1 gaps to the car ahead and model traffic instead of dropping outlier laps. Fixes the main stated limit of the pace model. | Medium | Gap data may be sparse. |
 | 3 | **ERS in races and earlier seasons** | Shows whether the 2026 shift holds in race running and how it compares with 2024 and before. | Medium to large (race car data is big) | Download size; different energy use in races. |
 | 4 | **Sprint races and earlier seasons for race pace** | More validation of the calibration claim. | Small | None significant. |
