@@ -16,6 +16,8 @@ nav:
   - Validation: VALIDATION.md
   - Race pace: RACE_PACE.md
   - ERS clipping: ERS_CLIPPING.md
+  - Car model and lap simulator: CAR_MODEL.md
+  - Engineering track: ENGINEERING_TRACK.md
   - Dashboard: dashboard/index.html
   - Case study 01: CASE_STUDY_01.md
   - 2025 season study: season_2025/README.md

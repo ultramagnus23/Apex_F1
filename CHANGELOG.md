@@ -17,6 +17,9 @@
 - Second signal for the ERS hypothesis (`apex/analysis/ers_signal.py`, `scripts/ers_second_signal.py`): tests
   whether laps with more clipping carry lower trap and intermediate speeds within the same driver and session, with
   a within-group permutation test and a bootstrap interval. `apex ers` prints it per session.
+- Reverse-engineered car model (`apex/analysis/car_model.py`): power, drag and grip per unit mass from public
+  telemetry, with bootstrap intervals. Quasi-steady-state lap simulator (`apex/sim/lapsim.py`) and a lap-time
+  trade-off table. New command `apex car`. New plan aimed at F1 engineering roles: `docs/ENGINEERING_TRACK.md`.
 
 ### Changed
 - Case study 01 corrected: the earlier C16 and C7 claims are withdrawn as INCONCLUSIVE.

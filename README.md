@@ -33,13 +33,15 @@ honest uncertainty, is what Apex is built for.
 | **[Race pace](docs/RACE_PACE.md)** | How fast was each driver when running unimpeded, how sure are we, and what is the chance A was faster than B? | 42 races (2025 and 2026). Intervals cover 93% of held-out stints against a 90% target. Wet or noisy races are refused. |
 | **[ERS clipping](docs/ERS_CLIPPING.md)** | Where, and how often, do cars decelerate at full throttle with the brake off? | 1.23 events per lap in 2026 qualifying against 0.27 in 2025. Higher at 14 of 16 shared circuits, lower at none. Events repeat at the same places lap after lap. |
 
-Both are on the **[dashboard](docs/dashboard/index.html)**. Cause is never claimed: ERS deployment ending is a labelled
+A third product, the **[reverse-engineered car model and lap simulator](docs/CAR_MODEL.md)**, recovers power, drag and grip from telemetry and checks them against real laps. The plan for turning Apex into a portfolio for F1 engineering roles is in **[docs/ENGINEERING_TRACK.md](docs/ENGINEERING_TRACK.md)**.
+
+Race pace and ERS clipping are on the **[dashboard](docs/dashboard/index.html)**. Cause is never claimed: ERS deployment ending is a labelled
 hypothesis for the second product.
 
 ## Where the project stands
 
-**Phase 4 of 5 is done.** Measurement, uncertainty, claims, race pace, ERS detection and the dashboard work and are
-tested. The lap simulator, fuel and stint modelling are not built. See [docs/STATUS.md](docs/STATUS.md) for the full
+**Phase 4 of 5 is done and Phase 5 has started.** Measurement, uncertainty, claims, race pace, ERS detection and the dashboard work and are
+tested. The lap simulator now runs on a reverse-engineered car; fuel and stint modelling are not built. See [docs/STATUS.md](docs/STATUS.md) for the full
 breakdown.
 
 | Phase | Scope | State |
@@ -49,7 +51,7 @@ breakdown.
 | 2 | Lap validation, distance alignment, deltas, corner metrics, `apex compare` CLI | Done |
 | 3 | Calibrated uncertainty, sensitivity analysis, claims engine, 2025 season study | Done |
 | 4 | Race-pace inference, ERS clipping detection, studies and dashboard | Done |
-| 5 | Lap simulator, fuel and stint modelling (`apex/sim/`, `stint.py`) | Not started (stubs only) |
+| 5 | Reverse-engineered car model and lap simulator (`apex car`); race strategy simulator next | In progress |
 
 ## Headline findings so far
 

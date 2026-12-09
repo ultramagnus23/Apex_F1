@@ -249,3 +249,91 @@ def ers(
         encoding="utf-8",
     )
     console.print(f"Wrote {path}")
+
+
+@app.command()
+def car(
+    year: int,
+    event: Annotated[str, typer.Argument(help="Circuit/location/country, e.g. Austin")],
+    session: Annotated[str, typer.Argument(help="Q, R, SQ, S or full session name")] = "Q",
+    driver: Annotated[str | None, typer.Option(help="Driver code (default: whole field)")] = None,
+    mass: Annotated[
+        float, typer.Option(help="Assumed car mass in kg, for kW and CdA only")
+    ] = 800.0,
+    out: Annotated[Path, typer.Option(help="Output directory")] = Path("out"),
+    cache: Annotated[Path, typer.Option(help="OpenF1 cache directory")] = Path("cache/openf1"),
+    offline: bool = False,
+) -> None:
+    """Reverse-engineer power, drag and grip from telemetry, then check them in a lap simulator."""
+    import json
+
+    from apex.analysis.car_model import ASSUMPTIONS, reverse_engineer
+    from apex.analysis.compare import build_track_model
+    from apex.core.align import align_lap
+    from apex.core.laps import classify_laps
+    from apex.core.session import find_session_key, load_openf1
+    from apex.sim.lapsim import sensitivities, validate
+
+    key = find_session_key(year, event, session, cache, offline=offline)
+    with console.status(f"Loading session {key}…"):
+        data = load_openf1(key, cache, offline=offline)
+    track, tels = build_track_model(data, classify_laps(data))
+    drv = data.driver_number(driver) if driver else None
+    model = reverse_engineer(track, tels, drv)
+    p = model.params
+    keys = [k for k in tels if drv is None or tels[k].lap.driver_number == drv]
+    best = min(keys, key=lambda k: tels[k].lap.lap_duration)
+    v_actual = align_lap(tels[best], track.line).channel("speed", track.grid)
+    check = validate(p, track, v_actual, tels[best].lap.lap_duration)
+    sens = sensitivities(p, track.grid, track.kappa)
+    who = driver or "field"
+    t = Table(title=f"{year} {data.meta.get('location', event)}: reverse-engineered car ({who})")
+    for col in ("Quantity", "Value", "95% interval"):
+        t.add_column(col, justify="right")
+    t.add_row(
+        "Power / mass (W/kg)", f"{p.p_eff:.0f}", f"{p.p_eff_ci[0]:.0f} to {p.p_eff_ci[1]:.0f}"
+    )
+    t.add_row(
+        f"Power at {mass:.0f} kg (kW)",
+        f"{p.power_kw(mass):.0f}",
+        f"{p.p_eff_ci[0] * mass / 1000:.0f} to {p.p_eff_ci[1] * mass / 1000:.0f}",
+    )
+    t.add_row(
+        f"Drag area at {mass:.0f} kg (m²)",
+        f"{p.cda_m2(mass):.2f}",
+        f"{2 * p.k_drag_ci[0] * mass / 1.2:.2f} to {2 * p.k_drag_ci[1] * mass / 1.2:.2f}",
+    )
+    t.add_row(
+        "Mechanical grip (g)",
+        f"{p.mu_g / 9.81:.2f}",
+        f"{p.mu_g_ci[0] / 9.81:.2f} to {p.mu_g_ci[1] / 9.81:.2f}",
+    )
+    t.add_row("Top speed (km/h)", f"{p.v_max * 3.6:.0f}", "")
+    console.print(t)
+    console.print(
+        f"Lap simulator check on {data.driver_code(tels[best].lap.driver_number)} lap "
+        f"{tels[best].lap.lap_number}: {check.sim_lap_time:.2f} s simulated against "
+        f"{check.actual_lap_time:.2f} s real ({check.error_s:+.2f} s)."
+    )
+    console.print("Lap time for +1%: " + ", ".join(f"{k} {v:+.3f} s" for k, v in sens.items()))
+    console.print("[dim]MODEL OUTPUT. Assumptions: " + "; ".join(ASSUMPTIONS) + "[/dim]")
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{year}_{event}_{session}_{who}_car.json".replace(" ", "_")
+    path.write_text(
+        json.dumps(
+            {
+                "params": p.to_dict(),
+                "residual_by_speed_band": model.long.residual_by_band,
+                "corners": model.grip.points.to_dict(orient="records"),
+                "lap_sim_check": check.__dict__,
+                "sensitivity_s_per_pct": sens,
+                "assumptions": list(ASSUMPTIONS),
+                "confounders": list(model.confounders),
+            },
+            indent=1,
+            default=str,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    console.print(f"Saved {path}")
