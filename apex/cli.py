@@ -97,3 +97,323 @@ def compare(
             f"{'[green]PASS' if g.passed else '[red]FAIL'}"
         )
     console.print(f"Wrote {path}")
+
+
+@app.command()
+def pace(
+    year: int,
+    event: Annotated[str, typer.Argument(help="Circuit/location/country, e.g. Monza")],
+    session: Annotated[str, typer.Argument(help="Race or sprint: R or S")] = "R",
+    out: Annotated[Path, typer.Option(help="Output directory")] = Path("out"),
+    cache: Annotated[Path, typer.Option(help="OpenF1 cache directory")] = Path("cache/openf1"),
+    offline: bool = False,
+) -> None:
+    """Race pace per driver (fuel-, tyre- and stint-adjusted) with credible intervals."""
+    import json
+
+    from apex.analysis.pace import codes_for, cross_validate, fit_pace, race_lap_table
+    from apex.core.session import find_session_key, load_openf1_laps_only
+
+    key = find_session_key(year, event, session, cache, offline=offline)
+    with console.status(f"Loading session {key}…"):
+        data = load_openf1_laps_only(key, cache, offline=offline)
+    table = race_lap_table(data)
+    res = fit_pace(table, codes_for(data), session_key=key)
+    check = cross_validate(table, scheme="stint")
+    title = f"{year} {data.meta.get('location', event)} {data.meta.get('session_name', session)}"
+    t = Table(title=f"{title}: pace on {res.ref_compound}, fresh tyre, lap {res.ref_lap}")
+    for col in ("Driver", "Pace [s]", f"{res.ci:.0%} interval [s]", "Clean laps", "Mean rank"):
+        t.add_column(col, justify="right")
+    for r in res.drivers.itertuples():
+        t.add_row(
+            r.code,
+            f"{r.mean_s:.3f}",
+            f"{r.lo_s:.2f} to {r.hi_s:.2f}",
+            str(r.n_laps),
+            f"{r.rank_mean:.1f}",
+        )
+    console.print(t)
+    for r in res.params.itertuples():
+        console.print(
+            f"{r.name}: {r.mean:+.3f} {r.unit} ({r.lo:+.3f} to {r.hi:+.3f})  [dim]{r.note}[/dim]"
+        )
+    if res.status != "OK":
+        console.print(f"[red]{res.status}[/red]: " + "; ".join(res.status_reasons))
+    console.print(
+        f"Check: whole-stint holdout covers {check.coverage:.0%} of laps "
+        f"(target {check.nominal:.0%}). Not a forecast: forward prediction is less reliable."
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{year}_{event}_{session}_pace.json".replace(" ", "_")
+    path.write_text(json.dumps(res.to_dict(), indent=1, default=float) + "\n", encoding="utf-8")
+    console.print(f"Wrote {path}")
+
+
+@app.command()
+def ers(
+    year: int,
+    event: Annotated[str, typer.Argument(help="Circuit/location/country, e.g. Austin")],
+    session: Annotated[str, typer.Argument(help="Q, R, SQ, S or full session name")] = "Q",
+    driver: Annotated[str | None, typer.Option(help="Driver code (default: all)")] = None,
+    laps_per_driver: Annotated[int, typer.Option(help="Best valid laps per driver")] = 3,
+    out: Annotated[Path, typer.Option(help="Output directory")] = Path("out"),
+    cache: Annotated[Path, typer.Option(help="OpenF1 cache directory")] = Path("cache/openf1"),
+    offline: bool = False,
+) -> None:
+    """Full-throttle deceleration events (possible ERS clipping) on a driver's best laps."""
+    import json
+
+    import pandas as pd
+
+    from apex.analysis.ers import CONFOUNDERS, lap_clipping, repeatability_lift
+    from apex.core.laps import classify_laps
+    from apex.core.session import find_session_key, load_openf1
+
+    key = find_session_key(year, event, session, cache, offline=offline)
+    with console.status(f"Loading session {key}…"):
+        data = load_openf1(key, cache, offline=offline)
+    classified = classify_laps(data)
+    valid = classified[classified["valid"]].sort_values("lap_duration")
+    if driver:
+        valid = valid[valid["driver_number"] == data.driver_number(driver)]
+    best = valid.groupby("driver_number", sort=False).head(laps_per_driver)
+    laps, rows = [], []
+    for r in best.itertuples():
+        try:
+            lc = lap_clipping(data, int(r.driver_number), int(r.lap_number))
+        except (ValueError, LookupError):
+            continue
+        laps.append(lc)
+        for e in lc.events:
+            rows.append(
+                {
+                    "driver": data.driver_code(lc.driver_number),
+                    "lap": lc.lap_number,
+                    "lap_position": round(e.frac_start, 3),
+                    "onset_kmh": e.v_start_kmh,
+                    "lost_kmh": e.speed_lost_kmh,
+                    "duration_s": round(e.duration_s, 2),
+                    "decel_ms2": round(e.decel_ms2, 2),
+                    "decel_se": round(e.decel_se_ms2, 2),
+                }
+            )
+    title = f"{year} {data.meta.get('location', event)} {data.meta.get('session_name', session)}"
+    t = Table(title=f"{title}: full-throttle deceleration events")
+    for col in ("Driver", "Laps", "Laps with event", "Events/lap", "Clip share"):
+        t.add_column(col, justify="right")
+    by_driver: dict[int, list] = {}
+    for lc in laps:
+        by_driver.setdefault(lc.driver_number, []).append(lc)
+    for drv, group in by_driver.items():
+        share = pd.Series([lc.clip_share for lc in group]).mean()
+        t.add_row(
+            data.driver_code(drv),
+            str(len(group)),
+            str(sum(1 for lc in group if lc.events)),
+            f"{sum(len(lc.events) for lc in group) / len(group):.2f}",
+            f"{share:.1%}",
+        )
+    console.print(t)
+    lift = repeatability_lift(laps)
+    console.print(
+        f"Repeatability: events repeat at the same place {lift['observed_repeat_rate']:.0%} of the "
+        f"time against {lift['chance_repeat_rate']:.0%} by chance (lift {lift['lift']:.1f}x)."
+    )
+    console.print(
+        "[dim]OBSERVED: the speed-trace feature. HYPOTHESIS: that it is electrical deployment "
+        "ending. Confounders: " + "; ".join(CONFOUNDERS) + "[/dim]"
+    )
+    from apex.analysis.ers_signal import all_signals, join_speeds
+
+    per_lap = pd.DataFrame(
+        [
+            {"driver_number": lc.driver_number, "lap_number": lc.lap_number, "clip_s": lc.clip_s}
+            for lc in laps
+        ]
+    )
+    signal = [r.to_dict() for r in all_signals(join_speeds(per_lap, data.laps))] if laps else []
+    for r in signal:
+        console.print(
+            f"Second signal, {r['signal']}: {r['slope_kmh_per_s']:+.2f} km/h per second of "
+            f"clipping within driver (p = {r['p_value']:.3f}, {r['n_laps']} laps): {r['verdict']}."
+        )
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{year}_{event}_{session}_ers.json".replace(" ", "_")
+    path.write_text(
+        json.dumps(
+            {"events": rows, "repeatability": lift, "second_signal": signal},
+            indent=1,
+            default=str,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    console.print(f"Wrote {path}")
+
+
+@app.command()
+def car(
+    year: int,
+    event: Annotated[str, typer.Argument(help="Circuit/location/country, e.g. Austin")],
+    session: Annotated[str, typer.Argument(help="Q, R, SQ, S or full session name")] = "Q",
+    driver: Annotated[str | None, typer.Option(help="Driver code (default: whole field)")] = None,
+    mass: Annotated[
+        float, typer.Option(help="Assumed car mass in kg, for kW and CdA only")
+    ] = 800.0,
+    out: Annotated[Path, typer.Option(help="Output directory")] = Path("out"),
+    cache: Annotated[Path, typer.Option(help="OpenF1 cache directory")] = Path("cache/openf1"),
+    offline: bool = False,
+    power_model: Annotated[
+        str,
+        typer.Option(
+            help="auto (taper only if it predicts held-out laps better), constant or taper"
+        ),
+    ] = "auto",
+) -> None:
+    """Reverse-engineer power, drag and grip from telemetry, then check them in a lap simulator."""
+    import json
+
+    from apex.analysis.car_model import ASSUMPTIONS, reverse_engineer
+    from apex.analysis.compare import build_track_model
+    from apex.core.align import align_lap
+    from apex.core.laps import classify_laps
+    from apex.core.session import find_session_key, load_openf1
+    from apex.sim.lapsim import sensitivities, validate
+
+    key = find_session_key(year, event, session, cache, offline=offline)
+    with console.status(f"Loading session {key}…"):
+        data = load_openf1(key, cache, offline=offline)
+    track, tels = build_track_model(data, classify_laps(data))
+    drv = data.driver_number(driver) if driver else None
+    model = reverse_engineer(track, tels, drv, power_model=power_model)
+    p = model.params
+    keys = [k for k in tels if drv is None or tels[k].lap.driver_number == drv]
+    best = min(keys, key=lambda k: tels[k].lap.lap_duration)
+    v_actual = align_lap(tels[best], track.line).channel("speed", track.grid)
+    check = validate(p, track, v_actual, tels[best].lap.lap_duration)
+    sens = sensitivities(p, track.grid, track.kappa)
+    who = driver or "field"
+    t = Table(title=f"{year} {data.meta.get('location', event)}: reverse-engineered car ({who})")
+    for col in ("Quantity", "Value", "95% interval"):
+        t.add_column(col, justify="right")
+    t.add_row(
+        "Power / mass (W/kg)", f"{p.p_eff:.0f}", f"{p.p_eff_ci[0]:.0f} to {p.p_eff_ci[1]:.0f}"
+    )
+    t.add_row(
+        f"Power at {mass:.0f} kg (kW)",
+        f"{p.power_kw(mass):.0f}",
+        f"{p.p_eff_ci[0] * mass / 1000:.0f} to {p.p_eff_ci[1] * mass / 1000:.0f}",
+    )
+    t.add_row(
+        f"Drag area at {mass:.0f} kg (m²)",
+        f"{p.cda_m2(mass):.2f}",
+        f"{2 * p.k_drag_ci[0] * mass / 1.2:.2f} to {2 * p.k_drag_ci[1] * mass / 1.2:.2f}",
+    )
+    t.add_row(
+        "Mechanical grip (g)",
+        f"{p.mu_g / 9.81:.2f}",
+        f"{p.mu_g_ci[0] / 9.81:.2f} to {p.mu_g_ci[1] / 9.81:.2f}",
+    )
+    if p.provenance.get("power_model") == "taper":
+        t.add_row(
+            "Power starts to fall at (km/h)",
+            f"{p.v_taper * 3.6:.0f}",
+            f"{p.v_taper_ci[0] * 3.6:.0f} to {p.v_taper_ci[1] * 3.6:.0f}",
+        )
+        t.add_row(
+            "Power lost per 10 km/h above it (W/kg)",
+            f"{p.taper_slope * 10 / 3.6:.0f}",
+            f"{p.taper_slope_ci[0] * 10 / 3.6:.0f} to {p.taper_slope_ci[1] * 10 / 3.6:.0f}",
+        )
+    t.add_row("Top speed (km/h)", f"{p.v_max * 3.6:.0f}", "")
+    console.print(t)
+    if model.power_curve is not None:
+        pc = model.power_curve
+        console.print(
+            f"Held-out lap error: constant power {pc.cv_rmse_constant:.3f} m/s², "
+            f"taper {pc.cv_rmse_taper:.3f} m/s²; using {p.provenance.get('power_model')} power."
+        )
+    console.print(
+        f"Lap simulator check on {data.driver_code(tels[best].lap.driver_number)} lap "
+        f"{tels[best].lap.lap_number}: {check.sim_lap_time:.2f} s simulated against "
+        f"{check.actual_lap_time:.2f} s real ({check.error_s:+.2f} s)."
+    )
+    console.print("Lap time for +1%: " + ", ".join(f"{k} {v:+.3f} s" for k, v in sens.items()))
+    console.print("[dim]MODEL OUTPUT. Assumptions: " + "; ".join(ASSUMPTIONS) + "[/dim]")
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{year}_{event}_{session}_{who}_car.json".replace(" ", "_")
+    path.write_text(
+        json.dumps(
+            {
+                "params": p.to_dict(),
+                "residual_by_speed_band": model.long.residual_by_band,
+                "power_curve": None
+                if model.power_curve is None
+                else {
+                    k: v for k, v in model.power_curve.__dict__.items() if k != "residual_by_band"
+                }
+                | {"residual_by_speed_band": model.power_curve.residual_by_band},
+                "corners": model.grip.points.to_dict(orient="records"),
+                "lap_sim_check": check.__dict__,
+                "sensitivity_s_per_pct": sens,
+                "assumptions": list(ASSUMPTIONS),
+                "confounders": list(model.confounders),
+            },
+            indent=1,
+            default=str,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    console.print(f"Saved {path}")
+
+
+@app.command()
+def field(
+    year: int,
+    event: Annotated[str, typer.Argument(help="Circuit/location/country, e.g. Austin")],
+    session: Annotated[str, typer.Argument(help="Q, R, SQ, S or full session name")] = "Q",
+    out: Annotated[Path, typer.Option(help="Output directory")] = Path("out"),
+    cache: Annotated[Path, typer.Option(help="OpenF1 cache directory")] = Path("cache/openf1"),
+    offline: bool = False,
+    power_model: Annotated[str, typer.Option(help="auto, constant or taper")] = "auto",
+) -> None:
+    """Reverse-engineer every car in a session and rank teams on power, drag and grip."""
+    from apex.analysis.compare import build_track_model
+    from apex.analysis.field import field_models, rank_with_ties
+    from apex.core.laps import classify_laps
+    from apex.core.session import find_session_key, load_openf1
+
+    key = find_session_key(year, event, session, cache, offline=offline)
+    with console.status(f"Loading session {key}…"):
+        data = load_openf1(key, cache, offline=offline)
+    track, tels = build_track_model(data, classify_laps(data))
+    with console.status("Fitting every car…"):
+        res = field_models(track, tels, data.drivers, power_model=power_model)
+    teams = res.teams.copy()
+    teams["power_rank"] = rank_with_ties(teams, "power_wkg", "power_lo", "power_hi")
+    teams["drag_rank"] = rank_with_ties(teams, "drag_k", "drag_lo", "drag_hi", False)
+    t = Table(title=f"{year} {data.meta.get('location', event)} {session}: teams (MODEL OUTPUT)")
+    for col in ("Team", "Drivers", "W/kg", "Power rank", "Drag rank", "Grip (g)", "Top km/h"):
+        t.add_column(col, justify="right")
+    for r in teams.itertuples():
+        t.add_row(
+            str(r.team),
+            str(r.drivers),
+            f"{r.power_wkg:.0f} ({r.power_lo:.0f} to {r.power_hi:.0f})",
+            str(r.power_rank),
+            str(r.drag_rank),
+            f"{r.mech_grip_g:.2f}",
+            f"{r.top_speed_kmh:.0f}",
+        )
+    console.print(t)
+    console.print(
+        "[dim]Equal ranks mean the intervals overlap, so the data does not order them.[/dim]"
+    )
+    for code, why in res.failed.items():
+        console.print(f"[yellow]No model for {code}: {why}[/yellow]")
+    out.mkdir(parents=True, exist_ok=True)
+    base = out / f"{year}_{event}_{session}_field".replace(" ", "_")
+    res.cars.to_csv(f"{base}_cars.csv", index=False)
+    teams.to_csv(f"{base}_teams.csv", index=False)
+    console.print(f"Saved {base}_cars.csv and {base}_teams.csv")
