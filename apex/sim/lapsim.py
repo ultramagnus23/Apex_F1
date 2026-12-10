@@ -6,7 +6,7 @@ model and brakes into them on the grip model. Three passes on a distance grid:
 
 1. corner limit ``v_c(s) = sqrt(mu_g / (|kappa| - mu_k))`` (unbounded where aero grip
    alone holds the curve);
-2. forward pass: ``a = min(p/v - k v^2 - c, grip(v))`` (power or traction limited);
+2. forward pass: ``a = min(P(v)/v - k v^2 - c, grip(v))`` (power or traction limited);
 3. backward pass: ``decel = grip(v) + k v^2 + c`` (braking on tyre grip plus drag).
 
 The lap is closed, so the passes run over two laps and the second is kept.
@@ -60,7 +60,7 @@ def simulate(p: CarParams, s: FloatArray, kappa: FloatArray) -> SimResult:
     why_f[0] = "corner"
     for i in range(1, m):
         v = max(fwd[i - 1], 1.0)
-        a_pow = p.p_eff / v - p.k_drag * v * v - p.c_roll
+        a_pow = p.accel(v)
         a_tr = p.grip(v)
         a = min(a_pow, a_tr)
         nxt = np.sqrt(max(v * v + 2 * a * ds, 1.0))

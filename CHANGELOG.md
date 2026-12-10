@@ -20,6 +20,9 @@
 - Reverse-engineered car model (`apex/analysis/car_model.py`): power, drag and grip per unit mass from public
   telemetry, with bootstrap intervals. Quasi-steady-state lap simulator (`apex/sim/lapsim.py`) and a lap-time
   trade-off table. New command `apex car`. New plan aimed at F1 engineering roles: `docs/ENGINEERING_TRACK.md`.
+- Speed-dependent power curve (`fit_power_curve`, `apex car --power-model auto|constant|taper`), kept only when it
+  predicts held-out laps better. At Austin 2026 it does not; that result is a regression test on the fixture.
+- Every-car models and a conservative team ranking (`apex/analysis/field.py`, new command `apex field`).
 
 ### Changed
 - Case study 01 corrected: the earlier C16 and C7 claims are withdrawn as INCONCLUSIVE.

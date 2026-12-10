@@ -51,7 +51,7 @@ breakdown.
 | 2 | Lap validation, distance alignment, deltas, corner metrics, `apex compare` CLI | Done |
 | 3 | Calibrated uncertainty, sensitivity analysis, claims engine, 2025 season study | Done |
 | 4 | Race-pace inference, ERS clipping detection, studies and dashboard | Done |
-| 5 | Reverse-engineered car model and lap simulator (`apex car`); race strategy simulator next | In progress |
+| 5 | Reverse-engineered car model and lap simulator (`apex car`), every-car ranking (`apex field`); race strategy simulator next | In progress |
 
 ## Headline findings so far
 

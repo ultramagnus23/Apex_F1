@@ -98,3 +98,75 @@ def test_field_model_on_real_session(austin) -> None:  # type: ignore[no-untyped
     v_actual = align_lap(tels[best], track.line).channel("speed", track.grid)
     check = validate(p, track, v_actual, tels[best].lap.lap_duration)
     assert abs(check.error_s) < 3.0  # within 3 s of the real lap; 2026 Austin gives about -0.5 s
+
+
+TAPER = replace(TRUE, p_eff=560.0, k_drag=6e-4, v_taper=80.0, taper_slope=12.0)
+
+
+def _curve_laps(p: CarParams, n_laps: int = 10, noise: float = 0.3, seed: int = 0) -> dict:
+    rng = np.random.default_rng(seed)
+    laps = {}
+    for i in range(n_laps):
+        v = rng.uniform(35, 92, 250)
+        a = np.array([p.accel(x) for x in v]) + rng.normal(0, noise, len(v))
+        laps[str(i)] = pd.DataFrame({"v": v, "a": a})
+    return laps
+
+
+def test_power_curve_recovers_taper_and_beats_constant_power() -> None:
+    from apex.analysis.car_model import fit_power_curve
+
+    fit = fit_power_curve(_curve_laps(TAPER), n_boot=100)
+    assert fit.p0 == pytest.approx(560.0, rel=0.02)
+    assert fit.k_drag == pytest.approx(6e-4, rel=0.05)
+    assert fit.taper_slope == pytest.approx(12.0, rel=0.15)
+    assert abs(fit.v_taper * 3.6 - 288.0) <= 10.0  # grid step is 10 km/h
+    assert fit.prefer_taper
+    assert fit.cv_rmse_taper < fit.cv_rmse_constant
+    assert all(abs(r) < 0.2 for r in fit.residual_by_band.values())
+
+
+def test_power_curve_keeps_constant_power_when_there_is_no_taper() -> None:
+    from apex.analysis.car_model import fit_power_curve
+
+    fit = fit_power_curve(_curve_laps(replace(TAPER, v_taper=float("inf"))), n_boot=50)
+    assert not fit.prefer_taper
+    assert fit.p0 == pytest.approx(560.0, rel=0.03)
+
+
+def test_power_curve_needs_three_laps() -> None:
+    from apex.analysis.car_model import fit_power_curve
+
+    with pytest.raises(ValueError, match="at least 3 laps"):
+        fit_power_curve(_curve_laps(TAPER, n_laps=2))
+
+
+def test_taper_lowers_top_speed_and_lapsim_uses_it() -> None:
+    flat = replace(TAPER, v_taper=float("inf"), taper_slope=0.0)
+    assert TAPER.v_max < flat.v_max
+    assert TAPER.accel(TAPER.v_max) == pytest.approx(0.0, abs=1e-6)
+    s, k = _oval(length=6000.0)
+    res = simulate(TAPER, s, k)
+    assert res.v.max() <= TAPER.v_max + 1e-6
+    assert res.lap_time > simulate(flat, s, k).lap_time
+    assert TAPER.to_dict()["v_taper_kmh"] == pytest.approx(288.0)
+    assert flat.to_dict()["v_taper_kmh"] is None
+
+
+def test_austin_2026_field_keeps_constant_power(austin) -> None:  # type: ignore[no-untyped-def]
+    """Regression on the committed fixture: the taper does not earn its place at Austin.
+
+    With physical limits on the fit, the best taper leaves held-out error almost unchanged
+    and pushes drag towards zero, so ``auto`` keeps constant power.
+    """
+    from apex.analysis.car_model import reverse_engineer
+    from apex.analysis.compare import build_track_model
+    from apex.core.laps import classify_laps
+
+    track, tels = build_track_model(austin, classify_laps(austin))
+    m = reverse_engineer(track, tels, None, n_boot=100)
+    assert m.params.provenance["power_model"] == "constant"
+    assert m.power_curve is not None
+    assert not m.power_curve.prefer_taper
+    assert m.power_curve.cv_rmse_constant - m.power_curve.cv_rmse_taper < 0.01
+    assert m.params.p_eff == pytest.approx(444, abs=5)

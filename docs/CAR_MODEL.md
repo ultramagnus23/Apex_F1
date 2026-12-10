@@ -66,9 +66,51 @@ the 240 to 280 band. This is the same deployment-tapering shape the [ERS study](
 the power side. It is OBSERVED as a misfit; reading it as electrical deployment is a HYPOTHESIS with the same
 confounders as the ERS claim.
 
+## Speed-dependent power: tested, not supported at Austin (Dec 10)
+
+`fit_power_curve` in [`car_model.py`](../apex/analysis/car_model.py) lets power stay flat up to a fitted speed and
+fall linearly above it, with physical limits (positive power and drag, power not rising with speed). It keeps the
+taper only if it predicts **held-out laps** better than flat power does (leave-one-lap-out, at least 5 laps, at least
+0.01 m/s² better), so the two extra parameters have to earn their place. `apex car --power-model auto` (the default)
+applies that rule; `constant` and `taper` force one or the other.
+
+On synthetic laps with a known taper (flat to 288 km/h, then falling) the fit recovers power, drag, taper speed and
+slope, and beats flat power on held-out laps. On synthetic laps with no taper it keeps flat power. Both are unit tests.
+
+Result on the 2026 US GP qualifying field (85 laps), MODEL OUTPUT:
+
+| Model | Held-out error (m/s²) | What the fit does |
+|---|---|---|
+| Flat power | 2.901 | 444 W/kg, drag area 0.82 m² at 800 kg |
+| Flat, then falling above 230 km/h | 2.895 | Drag falls to about an eighth of the flat fit |
+
+The taper improves held-out error by 0.006 m/s², below the 0.01 bar, and it only gets there by pushing drag to a
+value no F1 car has. So `auto` keeps flat power, and this is now a regression test on the committed fixture.
+
+What this says (HYPOTHESIS): on a straight, power, drag and a power taper are three explanations of one speed trace,
+and the trace cannot tell them apart. The residual shape (car slower than the model at 240 to 280 km/h, faster above
+320) fits drag that drops on the straight, as with the 2026 straight-line aero mode or a tow, at least as well as it
+fits a power taper. Separating them needs a second kind of evidence, which is the next build:
+
+1. **Lift-off and coast samples**, where power is near zero and deceleration is drag plus harvest, to pin drag on its
+   own.
+2. **Several sessions of the same car**, where power stays the same and the drag level changes with the circuit's
+   wing level.
+
+## Every car in a session (Dec 10)
+
+`apex field 2026 Austin Q` fits one model per driver, then a team row (mean of both cars, interval spanning both
+drivers' intervals), and ranks teams on power and drag. A rank is only claimed where intervals separate; equal ranks
+mean the data does not order those teams. Code: [`apex/analysis/field.py`](../apex/analysis/field.py). Drivers whose fit
+fails are listed with the reason.
+
+At Austin every team shares rank 1 on both power and drag. Each driver has two to six flying laps, so per-car power
+intervals are 60 to 220 W/kg wide, wider than the spread between teams. This is the honest answer for one session,
+and it is why the timeline's next step pools every qualifying session of a season per team.
+
 ## Assumptions and limits
 
-- Power is constant with speed. The residuals above show it is not; a speed-dependent power curve is the next build.
+- Power is constant with speed unless the taper earns its place (see above). At Austin it does not.
 - No friction circle: braking and cornering grip are treated separately.
 - Apex speed at a braking corner is assumed to be at the grip limit.
 - Curvature comes from a smoothed reference line, so tight corners read slightly too open.

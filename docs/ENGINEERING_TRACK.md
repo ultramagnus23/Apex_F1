@@ -22,8 +22,10 @@ of the tooling.
 | When | Build | Shows |
 |---|---|---|
 | Done, Dec 2026 | Reverse-engineered car (power, drag, grip) and lap simulator, `apex car` | Performance engineering basics |
-| Jan 2027, weeks 1-2 | Speed-dependent power curve, so the model fits 2026 deployment; compare with the ERS events | Simulator-to-track correlation |
-| Jan 2027, weeks 3-4 | Car models for every team across the 2025 and 2026 seasons; ranking of power, drag and grip with intervals | Season-scale analysis |
+| Done, Dec 10 2026 | Speed-dependent power curve with a held-out test (`apex car --power-model`): at Austin the taper does not beat flat power, because power, drag and taper cannot be told apart from a speed trace alone | Model selection, simulator-to-track correlation |
+| Done, Dec 10 2026 | Every car in a session, ranked only where intervals separate (`apex field`): one session cannot separate the teams | Field analysis with honest intervals |
+| Jan 2027, weeks 1-2 | Pin drag on its own from lift-off and coast samples, then refit power and the taper with drag fixed; compare with the ERS events | Simulator-to-track correlation |
+| Jan 2027, weeks 3-4 | Pool every qualifying session of the 2025 and 2026 seasons per team (needs the season data, fetched on your laptop); ranking of power, drag and grip with intervals | Season-scale analysis |
 | Feb 2027 | Race strategy simulator: tyre degradation from the race-pace model, pit windows, undercut, safety-car odds (`apex/analysis/stint.py`) | Strategy engineering |
 | Mar 2027 | Setup trade-off tool: lap time for downforce against drag at each circuit, from the simulator | Setup and upgrade decisions |
 | Apr 2027 | Friction circle and a transient corner-entry check | Vehicle dynamics depth |
