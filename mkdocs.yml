@@ -15,6 +15,7 @@ nav:
   - Methodology: METHODOLOGY.md
   - Validation: VALIDATION.md
   - Race pace: RACE_PACE.md
+  - Race strategy: RACE_STRATEGY.md
   - ERS clipping: ERS_CLIPPING.md
   - Car model and lap simulator: CAR_MODEL.md
   - Engineering track: ENGINEERING_TRACK.md

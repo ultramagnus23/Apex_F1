@@ -18,11 +18,11 @@ laps or model fuel and stints explicitly.
 | 2 | Session container, lap validity engine, reference line, hybrid distance alignment, deltas, validation gate, per-corner metrics, figures, `apex compare` CLI, [case study 01](CASE_STUDY_01.md). |
 | 3 | Calibrated Brownian-bridge noise model, 81-configuration sensitivity analysis, claims engine, [85-lap validation](VALIDATION.md), and the [2025 season study](season_2025/README.md) (23 of 24 sessions). |
 | 4 | [Race-pace inference](RACE_PACE.md) (42 races, 2025 and 2026), [ERS clipping detection](ERS_CLIPPING.md) (41 dry qualifying sessions, 2025 and 2026), `apex pace` and `apex ers` commands, and the [dashboard](dashboard/index.html). |
-| Tests | 106 tests (unit, property-based, golden regression) run offline. CI runs lint, strict type-checking of `apex/core`, tests, and a reproducibility check of case study 01. |
+| Tests | 116 tests (unit, property-based, golden regression) run offline. CI runs lint, strict type-checking of `apex/core`, tests, and a reproducibility check of case study 01. |
 
 ## Phase 5, started 2026-12-09
 
-Reverse-engineered car model (power, drag, grip per unit mass) and a quasi-steady-state lap simulator, `apex car`; a held-out test of a speed-dependent power curve; every-car models ranked only where intervals separate, `apex field`. See [CAR_MODEL.md](CAR_MODEL.md) and the new plan in [ENGINEERING_TRACK.md](ENGINEERING_TRACK.md).
+Reverse-engineered car model (power, drag, grip per unit mass) and a quasi-steady-state lap simulator, `apex car`; a held-out test of a speed-dependent power curve; every-car models ranked only where intervals separate, `apex field`; a race strategy model, `apex strategy` ([RACE_STRATEGY.md](RACE_STRATEGY.md)). See [CAR_MODEL.md](CAR_MODEL.md) and the new plan in [ENGINEERING_TRACK.md](ENGINEERING_TRACK.md).
 
 ## Open housekeeping
 

@@ -417,3 +417,102 @@ def field(
     res.cars.to_csv(f"{base}_cars.csv", index=False)
     teams.to_csv(f"{base}_teams.csv", index=False)
     console.print(f"Saved {base}_cars.csv and {base}_teams.csv")
+
+
+@app.command()
+def strategy(
+    year: Annotated[int, typer.Argument(help="Season (ignored with --demo)")] = 0,
+    event: Annotated[str, typer.Argument(help="Circuit/location/country, e.g. Monza")] = "",
+    session: Annotated[str, typer.Argument(help="Race or sprint: R or S")] = "R",
+    pit_loss: Annotated[
+        float, typer.Option(help="Pit lane time loss [s] (ASSUMED unless measured)")
+    ] = 22.0,
+    out_lap: Annotated[float, typer.Option(help="Out-lap warm-up penalty [s] (ASSUMED)")] = 1.5,
+    sc_hazard: Annotated[float, typer.Option(help="Safety-car chance per lap (ASSUMED)")] = 0.02,
+    laps: Annotated[int, typer.Option(help="Race distance; default: from the data")] = 0,
+    out: Annotated[Path, typer.Option(help="Output directory")] = Path("out"),
+    cache: Annotated[Path, typer.Option(help="OpenF1 cache directory")] = Path("cache/openf1"),
+    offline: bool = False,
+    demo: Annotated[bool, typer.Option(help="Run on a synthetic race, no network")] = False,
+) -> None:
+    """Tyre degradation, best one- and two-stop plans, pit window and safety-car value."""
+    import json
+
+    from apex.analysis.stint import (
+        TyreModel,
+        fit_tyre_model,
+        pit_window,
+        rank_strategies,
+        safety_car_value,
+        synthetic_race,
+    )
+
+    if demo:
+        truth = TyreModel(
+            95.0,
+            {"SOFT": 0.0, "MEDIUM": 0.5, "HARD": 1.0},
+            {"SOFT": 0.12, "MEDIUM": 0.06, "HARD": 0.03},
+            fuel=-0.05,
+        )
+        table = synthetic_race(truth, drivers=20, n_laps=55, seed=3)
+        title, stem = "SYNTHETIC demo race", "demo"
+    else:
+        from apex.analysis.pace import race_lap_table
+        from apex.core.session import find_session_key, load_openf1_laps_only
+
+        if not year or not event:
+            raise typer.BadParameter("give YEAR and EVENT, or use --demo")
+        key = find_session_key(year, event, session, cache, offline=offline)
+        with console.status(f"Loading session {key}…"):
+            data = load_openf1_laps_only(key, cache, offline=offline)
+        table = race_lap_table(data)
+        title = (
+            f"{year} {data.meta.get('location', event)} {data.meta.get('session_name', session)}"
+        )
+        stem = f"{year}_{event}_{session}".replace(" ", "_")
+    n = laps or int(table["lap_number"].max())
+    m = fit_tyre_model(table, out_lap_penalty=out_lap)
+    t = Table(title=f"{title}: tyre model from {m.n_laps} clean laps, {m.n_stints} stints")
+    for col in ("Compound", "Offset [s]", "Degradation [s/lap]", "95% interval"):
+        t.add_column(col, justify="right")
+    for c in m.compounds:
+        lo, hi = m.deg_ci[c]
+        t.add_row(c, f"{m.offset[c]:+.2f}", f"{m.deg[c]:.3f}", f"{lo:.3f} to {hi:.3f}")
+    console.print(t)
+    console.print(f"Fuel and track evolution: {m.fuel:+.3f} s/lap")
+    if len(m.compounds) < 2:
+        console.print("[yellow]Only one dry compound has enough laps, so no legal plan.[/yellow]")
+        return
+    plans = rank_strategies(m, n, pit_loss, step=1, top=8)
+    p = Table(title=f"Best plans over {n} laps (pit loss {pit_loss:.1f} s ASSUMED, MODEL OUTPUT)")
+    for col in ("Plan", "Stops on lap", "Gap [s]"):
+        p.add_column(col, justify="right")
+    for r in plans.itertuples():
+        p.add_row(r.plan, ", ".join(map(str, r.pit_laps)), f"{r.gap_s:+.1f}")
+    console.print(p)
+    win = pit_window(m, n, pit_loss, tolerance_s=1.0)
+    console.print(
+        f"One-stop window within 1 s of best: laps {win['window'][0]} to {win['window'][1]}"
+    )
+    best1 = plans[plans["stops"] == 1]
+    sc = None
+    if not best1.empty:
+        sc = safety_car_value(m, best1.iloc[0]["strategy"], pit_loss, hazard_per_lap=sc_hazard)
+        console.print(
+            f"Safety car: {sc.p_any_safety_car:.0%} chance of at least one; reacting to it saves "
+            f"{sc.value_s:.1f} s on average (used in {sc.p_used:.0%} of races)"
+        )
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{stem}_strategy.json"
+    payload = {
+        "title": title,
+        "label": "MODEL OUTPUT",
+        "assumed": {"pit_loss_s": pit_loss, "out_lap_s": out_lap, "sc_hazard_per_lap": sc_hazard},
+        "laps": n,
+        "tyre_model": m.to_dict(),
+        "plans": plans.drop(columns=["strategy"]).to_dict(orient="records"),
+        "one_stop_window": list(win["window"]),
+        "safety_car_value_s": sc.value_s if sc else None,
+    }
+    path.write_text(json.dumps(payload, indent=1, default=float) + "\n", encoding="utf-8")
+    console.print(f"Wrote {path}")
