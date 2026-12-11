@@ -13,6 +13,7 @@ under 81 analysis configurations. It is at **Phase 4 of 5**. See [Status](STATUS
 | Run it | [Getting started](GETTING_STARTED.md) |
 | See a worked example | [Case study 01](CASE_STUDY_01.md) |
 | Get race pace with uncertainty | [Race pace](RACE_PACE.md) |
+| Plan pit stops, undercuts and safety-car calls | [Race strategy](RACE_STRATEGY.md) |
 | See full-throttle deceleration | [ERS clipping](ERS_CLIPPING.md) |
 | Browse results | [Dashboard](dashboard/index.html) |
 | Understand the method | [Methodology](METHODOLOGY.md) |
