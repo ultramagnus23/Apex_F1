@@ -471,7 +471,11 @@ def strategy(
         )
         stem = f"{year}_{event}_{session}".replace(" ", "_")
     n = laps or int(table["lap_number"].max())
-    m = fit_tyre_model(table, out_lap_penalty=out_lap)
+    try:
+        m = fit_tyre_model(table, out_lap_penalty=out_lap)
+    except ValueError as e:  # wet or heavily neutralised races have too few clean dry laps
+        console.print(f"[yellow]{title}: no tyre model. {e}[/yellow]")
+        raise typer.Exit(2) from e
     t = Table(title=f"{title}: tyre model from {m.n_laps} clean laps, {m.n_stints} stints")
     for col in ("Compound", "Offset [s]", "Degradation [s/lap]", "95% interval"):
         t.add_column(col, justify="right")
