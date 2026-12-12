@@ -3,6 +3,15 @@
 ## Unreleased (branch `phase-4/drag-and-testing`)
 
 ### Added
+- Coast-down drag fit (`fit_coast_drag`, shown by `apex car`): CdA from lift-off samples with a drag-only upper bound and a
+  free-offset fit, bootstrap by lap, refuses below 40 samples from 5 laps. README rewritten around the commands with figures
+  (`scripts/make_readme_figures.py`).
+
+### Fixed
+- `apex strategy` no longer plans on a compound whose fitted wear is negative (2026 Melbourne MEDIUM fitted -0.027 s/lap
+  and produced a 53-lap stint plan). The compound is excluded with a warning.
+
+### Added
 - Race strategy model (`apex/analysis/stint.py`, new command `apex strategy`, `docs/RACE_STRATEGY.md`): tyre
   degradation per compound with stint-bootstrap intervals, one- and two-stop plan ranking, pit window, undercut
   test and safety-car Monte Carlo. `--demo` runs on a synthetic race with no network.

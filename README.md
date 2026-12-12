@@ -1,151 +1,136 @@
-# Apex: Motorsport Performance Intelligence
+# Apex: reverse-engineering an F1 car from public telemetry
 
 [![CI](https://github.com/ultramagnus23/Apex_F1/actions/workflows/ci.yml/badge.svg)](https://github.com/ultramagnus23/Apex_F1/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
 ![License MIT](https://img.shields.io/badge/license-MIT-green)
-![Stage: Phase 4 of 5](https://img.shields.io/badge/stage-phase%204%20of%205-orange)
 
-**Apex turns public Formula 1 timing and telemetry into analysis you can reproduce, and it tells you
-which conclusions are strong enough to believe.**
+Apex fits a physical car model (power, drag, grip, tyre wear) to public OpenF1 timing and telemetry, runs it in a lap
+simulator and a race strategy model, and says plainly where it matches real lap times and where it does not.
+Every number carries an interval, and every output is tagged OBSERVED, HYPOTHESIS, INCONCLUSIVE, UNKNOWN or
+MODEL OUTPUT. Unofficial project, not associated with Formula 1 companies.
 
-Most "driver A gained 0.1 s through turn 7" claims come from comparing two laps. Apex measures how
-often such a claim survives when you change the choices behind it (which laps you pair, which
-reference line you use, which alignment method). Every output is tagged:
+## What it does, in two minutes
 
-| Tag | Meaning |
-|---|---|
-| **OBSERVED** | The recorded data shows it, beyond measurement noise, and it is stable across analysis choices (at least 80% of configurations agree). |
-| **HYPOTHESIS** | Consistent with the data, but the cause is not established. Alternative explanations are listed. |
-| **INCONCLUSIVE** | Within noise, or not stable. It replaces any claim that fails the stability test. |
-| **UNKNOWN** | Public data cannot establish it (tyre temperature, fuel, ERS state, setup, driver intent). The missing input is named. |
-
-> Unofficial project. Not associated with Formula 1 companies. Data comes from
-> [OpenF1](https://openf1.org) and [FastF1](https://docs.fastf1.dev).
-
-## Two inference products
-
-Apex is aimed at technical readers: analysts, researchers and, if they want them, teams. Teams hold far more data about
-their own car, but for rivals they see mostly what the public feed shows. That regime, inference from partial data with
-honest uncertainty, is what Apex is built for.
-
-| Product | Question | Result so far |
+| Command | Question it answers | Headline result (2026 Melbourne, Austin, Monza) |
 |---|---|---|
-| **[Race pace](docs/RACE_PACE.md)** | How fast was each driver when running unimpeded, how sure are we, and what is the chance A was faster than B? | 42 races (2025 and 2026). Intervals cover 93% of held-out stints against a 90% target. Wet or noisy races are refused. |
-| **[ERS clipping](docs/ERS_CLIPPING.md)** | Where, and how often, do cars decelerate at full throttle with the brake off? | 1.23 events per lap in 2026 qualifying against 0.27 in 2025. Higher at 14 of 16 shared circuits, lower at none. Events repeat at the same places lap after lap. |
+| `apex car` | What power, drag and grip reproduce this car's telemetry? Does a simulated lap match the real one? | Simulated lap within 0.8 s of real at 4 of 6 sessions; 3.7 to 5.1 s too fast at Melbourne |
+| `apex field` | How do the teams compare on power and drag? | Intervals overlap for every team in all six sessions, so no team is ranked |
+| `apex pace` | How fast was each driver in clean air, and how sure are we? | Held-out stint coverage 83% to 94% against a 90% target |
+| `apex strategy` | Tyre wear, best one- and two-stop plans, pit window, safety-car value | Wear is resolved at Austin (0.05 to 0.08 s/lap), not at Monza; 22 s pit loss is assumed |
+| `apex compare`, `apex ers` | Corner-level lap deltas with stability tags; full-throttle deceleration events | See [case study 01](docs/CASE_STUDY_01.md) and [ERS clipping](docs/ERS_CLIPPING.md) |
 
-A third product, the **[reverse-engineered car model and lap simulator](docs/CAR_MODEL.md)**, recovers power, drag and grip from telemetry and checks them against real laps. The plan for turning Apex into a portfolio for F1 engineering roles is in **[docs/ENGINEERING_TRACK.md](docs/ENGINEERING_TRACK.md)**.
+### `apex car`: how well does it predict a real lap?
 
-Race pace and ERS clipping are on the **[dashboard](docs/dashboard/index.html)**. Cause is never claimed: ERS deployment ending is a labelled
-hypothesis for the second product.
+![car](docs/figures/car.png)
 
-## Where the project stands
+Left: the fitted car driven round the real circuit, against the real lap time. Right: drag area from lift-and-coast
+samples in each race (800 kg assumed). Details in [docs/CAR_MODEL.md](docs/CAR_MODEL.md).
 
-**Phase 4 of 5 is done and Phase 5 has started.** Measurement, uncertainty, claims, race pace, ERS detection and the dashboard work and are
-tested. The lap simulator now runs on a reverse-engineered car; fuel and stint modelling are not built. See [docs/STATUS.md](docs/STATUS.md) for the full
-breakdown.
+| Session | Simulated minus real lap | Speed RMSE | Held-out accel. error | Power model chosen |
+|---|---|---|---|---|
+| Austin race | +0.74 s | 27 km/h | 2.37 m/s² | constant |
+| Monza race | -0.27 s | 22 km/h | 1.78 m/s² | taper |
+| Melbourne race | -5.06 s | 30 km/h | 2.03 m/s² | taper |
+| Austin qualifying | -0.46 s | 28 km/h | 2.90 m/s² | constant |
+| Monza qualifying | +0.69 s | 39 km/h | 1.65 m/s² | taper |
+| Melbourne qualifying | -3.66 s | 30 km/h | 2.41 m/s² | constant |
 
-| Phase | Scope | State |
-|---|---|---|
-| 0 | Architecture, risk register, decision records | Done |
-| 1 | Data layer: OpenF1 client, cache, data contract | Done |
-| 2 | Lap validation, distance alignment, deltas, corner metrics, `apex compare` CLI | Done |
-| 3 | Calibrated uncertainty, sensitivity analysis, claims engine, 2025 season study | Done |
-| 4 | Race-pace inference, ERS clipping detection, studies and dashboard | Done |
-| 5 | Reverse-engineered car model and lap simulator (`apex car`), every-car ranking (`apex field`), race strategy model (`apex strategy`) | In progress |
+Where it fails: Melbourne, by 3.7 to 5.1 s. The fitted grip interval there is 0.96 to 2.14 g, so the corner model is
+not pinned down. The fitted power also changes with the circuit (287 to 506 W/kg in the same generation of car), which
+means it absorbs gradient, wind and ERS deployment and is not a property of the car.
 
-## Headline findings so far
+**Drag test (coast-down, race laps).** Lift-off samples give deceleration that is drag plus engine braking and energy
+harvest. Two fits bracket the answer:
 
-- **Telemetry alone gets small sector gaps wrong.** In the first case study, telemetry put the S1 gap at the wrong sign.
-  Single-lap timing noise is about 70 ms per sector. Apex anchors to official sector times for that reason.
-- **Many corner-level differences do not hold up.** Over 23 qualifying sessions of 2025 (1,801 segment conclusions),
-  only **52%** reached the 80% stability bar. Sign flips were rare (reference line 0.6%, alignment method 4.3%),
-  so the problem is mostly that results fall below the noise level, not that they reverse.
-- **Event-level measurements were sturdier than segment times in case study 01.** Brake points and minimum speeds,
-  compared against their sample-spacing resolution, survived there while no corner segment did. This has not yet
-  been tested across the season.
-- **Race-pace intervals are calibrated for driver comparisons.** Holding out whole stints, the 90% intervals contained
-  93% of laps in 2025 and 92% in 2026. They are not forecasts: predicting the end of a race from its start under-covers.
-- **Full-throttle deceleration is much more common in the 2026 cars.** 65% of 2026 qualifying laps contain at least one
-  event against 17% in 2025, and the shift is consistent circuit by circuit.
-- **An earlier claim was withdrawn.** Case study 01 originally called one corner difference OBSERVED. Sensitivity
-  analysis showed it was not stable, and the page records the correction.
+| Race | Coast samples (laps) | CdA, drag only (upper bound) | CdA, with constant offset | Full-throttle fit |
+|---|---|---|---|---|
+| Melbourne | 459 (220) | 1.32 m² (1.23 to 1.41) | 0.56 m² (0.37 to 0.75) | 0.42 m² (0.36 to 0.48) |
+| Austin | 127 (87) | 1.83 m² (1.57 to 2.19) | 0.21 m² (-0.21 to 0.54) | 0.57 m² (0.55 to 0.59) |
+| Monza | 55 (32) | 1.18 m² (1.08 to 1.33) | 0.30 m² (0.13 to 0.49) | 0.37 m² (0.01 to 0.40) |
 
-Details: [Case study 01](docs/CASE_STUDY_01.md), [Validation](docs/VALIDATION.md).
+All values assume 800 kg and 1.2 kg/m³ air; CdA scales linearly with the mass assumption. Reading: with a constant
+offset of 3 to 5 m/s² the coast fit lands on the same 0.2 to 0.6 m² as the full-throttle fit, so the two methods agree
+once harvest is allowed. Drag-only numbers (1.2 to 1.8 m²) are an upper bound because they put all of that
+deceleration into drag. Austin's offset fit has an interval that includes zero. Coasting alone cannot separate drag
+from harvest. Qualifying has too few coast samples (1 to 3 laps), so the fit refuses.
 
-## Quick start
+### `apex field`: every car, ranked only where the data allows
+
+![field](docs/figures/field.png)
+
+Per-driver fits use a few laps, so power intervals are 60 to 220 W/kg wide and exceed the spread between teams. Equal
+ranks mean "not separable".
+
+### `apex pace`: clean-air race pace with intervals
+
+![pace](docs/figures/pace.png)
+
+Austin race: LEC 99.47 s, ANT 99.53, VER 99.54, HAM 99.58 on a fresh HARD tyre. The top four overlap. Holding out whole
+stints, 90% intervals covered 90% of laps at Austin, 83% at Melbourne and 94% at Monza. Not a forecast.
+
+### `apex strategy`: tyre model, plans, windows
+
+![strategy](docs/figures/strategy.png)
+
+Austin: best one-stop plans stop on laps 26 to 30, window laps 23 to 33. Real first stops had a median of lap 21.5 and
+10 of 22 drivers made two stops, so the model's one-stop window sits later than what teams did. At Monza the median
+first stop was lap 3 (probably an early safety car or incident, not investigated), far outside the model's window of laps 19 to 34. At Melbourne the MEDIUM compound fits
+negative wear, which is physically impossible, so Apex now excludes it from plans and says so.
+
+## Run it
 
 Requires Python 3.12 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/ultramagnus23/Apex_F1.git
-cd Apex_F1
+git clone https://github.com/ultramagnus23/Apex_F1.git && cd Apex_F1
 uv sync --locked
+uv run pytest -m "not network"                 # 119 tests, offline
+uv run apex strategy --demo                    # synthetic race, no network
+
+uv run apex car 2026 Austin R                  # downloads from OpenF1 on first use, then cached
+uv run apex car 2026 Austin R --power-model constant   # or taper, to test the speed-dependent power model
+uv run apex field 2026 Austin R
+uv run apex pace 2026 Austin R
+uv run apex strategy 2026 Austin R
+uv run python scripts/make_readme_figures.py   # rebuild the figures above
 ```
 
-Reproduce case study 01 offline (no network, uses the committed fixture):
+No API key is needed for OpenF1. A full race with telemetry is about 100 to 150 MB and takes several minutes the
+first time.
 
-```bash
-uv run python examples/case_study_01.py
-```
+## How it works
 
-Compare two drivers' fastest laps in a session (downloads from OpenF1 on first use, then cached):
+1. Ingest OpenF1 laps, car data and position, cached byte for byte.
+2. Validate laps against official times, align them by distance, anchor to official sector times.
+3. Fit power, drag (full-throttle and coast-down) and grip with bootstrap intervals that resample whole laps.
+4. Simulate a lap (corner limit, forward pass, braking pass) and compare it with the real lap.
+5. Fit tyre wear by compound with a stint bootstrap, then rank pit plans and value a safety car.
 
-```bash
-uv run apex compare 2026 Austin Q ANT VER --phase 3
-uv run apex pace 2025 Monza R
-uv run apex ers 2026 Austin Q
-```
+Full detail: [Methodology](docs/METHODOLOGY.md), [Car model](docs/CAR_MODEL.md), [Race strategy](docs/RACE_STRATEGY.md),
+[Validation](docs/VALIDATION.md).
 
-More in [Getting started](docs/GETTING_STARTED.md).
+## Limits
 
-## How it works, briefly
-
-1. **Ingest** raw OpenF1 telemetry, positions and lap times, cached byte for byte.
-2. **Validate** each lap: reconstruct its time from telemetry and check it against the official time
-   (the validation gate).
-3. **Align** laps by distance around a reference line, anchored to official sector times.
-4. **Compare** to get time deltas and per-corner metrics (brake point, minimum speed, throttle pickup).
-5. **Quantify uncertainty** with a noise model calibrated on 85 laps.
-6. **Stress-test** each conclusion over 81 configurations (lap pairings, reference sets, alignment methods).
-7. **Tag** every statement as OBSERVED, HYPOTHESIS, INCONCLUSIVE or UNKNOWN.
-
-Full detail: [Methodology](docs/METHODOLOGY.md).
+- Car parameters are per unit mass. Mass, air density and rolling resistance are assumptions.
+- Public data has no tyre temperature, fuel load, ERS state or setup. Apex names these UNKNOWN.
+- The lap simulator has no friction circle, slipstream, wind or gradient.
+- Pit loss, out-lap penalty and safety-car chance in `apex strategy` are assumptions unless you measure them.
+- Only 2025 and 2026 are covered.
 
 ## Repository map
 
 | Path | What it holds |
 |---|---|
-| `apex/core/` | Data sources, sessions, lap validity, alignment, deltas, uncertainty, claims. Type-checked strictly. |
-| `apex/analysis/` | Comparison pipeline, corner metrics, sensitivity study, claim building. |
-| `apex/report/` | Figures, tables and report export. |
-| `apex/analysis/pace.py`, `ers.py` | Race-pace posterior model and the full-throttle deceleration detector. |
-| `apex/sim/`, `apex/app/` | Reserved for later phases. Currently empty stubs. |
-| `scripts/` | Season fetch and studies (stability, pace, ERS), dashboard builder, session validation, fixture builder. |
-| `examples/` | Case study 01, reproducible offline. |
-| `tests/` | Unit, property-based and golden regression tests on an offline fixture. |
-| `docs/` | Methodology, validation, data contract, case study, decision records, risk register. |
+| `apex/core/` | Data sources, sessions, lap validity, alignment, deltas, uncertainty, claims |
+| `apex/analysis/` | Car model, field model, pace, strategy, ERS, comparison pipeline |
+| `apex/sim/` | Car parameters and lap simulator |
+| `scripts/` | Season fetch, studies, dashboard builder, README figures |
+| `tests/` | Unit, property-based and golden regression tests |
+| `docs/` | Methodology, validation, status, roadmap, decision records |
 
-## Documentation
-
-- [Getting started](docs/GETTING_STARTED.md) and [FAQ](docs/FAQ.md)
-- [Glossary](docs/GLOSSARY.md)
-- [Project status](docs/STATUS.md), [roadmap](docs/ROADMAP.md) and [changelog](CHANGELOG.md)
-- [Methodology](docs/METHODOLOGY.md), [Validation](docs/VALIDATION.md), [Data contract](docs/DATA_CONTRACT.md)
-- [Race pace](docs/RACE_PACE.md), [ERS clipping](docs/ERS_CLIPPING.md), [Dashboard](docs/dashboard/index.html)
-- [Case study 01](docs/CASE_STUDY_01.md), [2025 season study](docs/season_2025/README.md)
-- [Decision records](docs/decisions/) and [risk register](docs/risk_register.md)
-
-## Known limits
-
-- Race pace uses races from 2025 and 2026. ERS analysis uses qualifying from 2025 and 2026. No other seasons or session types.
-- FastF1 cross-checking needs F1TV credentials, which the project does not use.
-- Sector-line positions and corner event locations have no independent reference.
-- Public data does not include tyre temperature, fuel load, ERS state or setup. Apex names these as UNKNOWN
-  rather than guessing.
-
-## Contributing
-
-Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+More: [Getting started](docs/GETTING_STARTED.md), [FAQ](docs/FAQ.md), [Status](docs/STATUS.md),
+[Roadmap](docs/ROADMAP.md), [Changelog](CHANGELOG.md), [Dashboard](docs/dashboard/index.html),
+[Engineering track](docs/ENGINEERING_TRACK.md), [Contributing](CONTRIBUTING.md).
 
 ## License
 

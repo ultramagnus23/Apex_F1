@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from apex.analysis.car_model import fit_grip, fit_longitudinal
+from apex.analysis.car_model import fit_coast_drag, fit_grip, fit_longitudinal
 from apex.sim.lapsim import simulate
 from apex.sim.params import CarParams
 
@@ -170,3 +170,27 @@ def test_austin_2026_field_keeps_constant_power(austin) -> None:  # type: ignore
     assert not m.power_curve.prefer_taper
     assert m.power_curve.cv_rmse_constant - m.power_curve.cv_rmse_taper < 0.01
     assert m.params.p_eff == pytest.approx(444, abs=5)
+
+
+def _coast_laps(k: float, n_laps: int = 8, noise: float = 0.25, seed: int = 1) -> dict:
+    rng = np.random.default_rng(seed)
+    laps = {}
+    for i in range(n_laps):
+        v = rng.uniform(40, 90, 20)
+        a = -k * v**2 - 0.15 + rng.normal(0, noise, len(v))
+        laps[str(i)] = pd.DataFrame({"v": v, "a": a})
+    return laps
+
+
+def test_coast_fit_recovers_drag_with_interval() -> None:
+    fit = fit_coast_drag(_coast_laps(TRUE.k_drag), n_boot=200)
+    assert fit.k_drag == pytest.approx(TRUE.k_drag, rel=0.05)
+    lo, hi = fit.k_drag_ci
+    assert lo < fit.k_drag < hi
+    assert (hi - lo) / fit.k_drag < 0.05  # tight, not guaranteed to cover the truth on one seed
+    assert fit.cda_m2(800.0) == pytest.approx(TRUE.cda_m2(800.0), rel=0.05)
+
+
+def test_coast_fit_refuses_too_few_samples() -> None:
+    with pytest.raises(ValueError, match="coasting samples"):
+        fit_coast_drag(_coast_laps(TRUE.k_drag, n_laps=3))

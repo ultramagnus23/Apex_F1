@@ -118,3 +118,43 @@ and it is why the timeline's next step pools every qualifying session of a seaso
   straights.
 - Per-driver fits use only that driver's flying laps (often two to five), so their intervals are wide. Read the field
   model first.
+
+## Three 2026 races and qualifying sessions (Dec 12)
+
+`apex car` on the Melbourne, Austin and Monza races and qualifying sessions, field model, power model `auto`.
+Reproduce with `uv run apex car 2026 <event> R|Q`.
+
+| Session | Simulated minus real lap | Speed RMSE | Speed bias |
+|---|---|---|---|
+| Melbourne R | -5.06 s | 30 km/h | +11.0 km/h |
+| Austin R | +0.74 s | 27 km/h | -8.8 km/h |
+| Monza R | -0.27 s | 22 km/h | -3.1 km/h |
+| Melbourne Q | -3.66 s | 30 km/h | +7.5 km/h |
+| Austin Q | -0.46 s | 28 km/h | -8.5 km/h |
+| Monza Q | +0.69 s | 39 km/h | -10.3 km/h |
+
+The lap time matches to under a second at four of six sessions, but speed RMSE is 22 to 39 km/h everywhere, so a
+matching lap time is partly cancelling errors. Fitted power per unit mass ranges from 287 to 506 W/kg across circuits,
+so it is absorbing circuit effects. The speed-dependent power model was chosen by the held-out rule at Melbourne R,
+Monza R and Monza Q, always by under 0.03 m/s², and forcing `taper` at Austin and Melbourne qualifying drove the
+full-throttle drag area down to 0.10 and 0.34 m².
+
+### Coast-down drag on race laps
+
+`fit_coast_drag` uses samples with throttle at most 2%, brake off, no gear change, above 140 km/h. Deceleration while
+coasting is drag plus engine braking plus harvest, which public data cannot separate. Two fits are reported:
+
+- **Drag only** (`a = -k v² - c_roll`): an upper bound.
+- **Free constant offset** (`a = -(k v² + d)`): `d` came out at 3.1 to 4.9 m/s².
+
+| Race | Samples (laps) | CdA drag only | CdA free offset | Offset d |
+|---|---|---|---|---|
+| Melbourne | 459 (220) | 1.32 m² (1.23 to 1.41) | 0.56 m² (0.37 to 0.75) | 3.1 m/s² |
+| Austin | 127 (87) | 1.83 m² (1.57 to 2.19) | 0.21 m² (-0.21 to 0.54) | 4.9 m/s² |
+| Monza | 55 (32) | 1.18 m² (1.08 to 1.33) | 0.30 m² (0.13 to 0.49) | 4.1 m/s² |
+
+800 kg and 1.2 kg/m³ assumed. The free-offset values agree with the full-throttle fit (0.42, 0.57, 0.37 m²) within
+their intervals at Melbourne and Monza; at Austin the free-offset interval is wide and its upper end (0.54) sits just
+below the full-throttle lower end (0.55). The drag-only bound is 2 to 8 times larger. The honest statement is
+HYPOTHESIS: CdA is between about 0.2 and 0.6 m² at 800 kg if the offset is harvest and engine braking, and coasting
+cannot confirm that. Qualifying has 1 to 3 laps with coast samples, so the fit refuses there.
