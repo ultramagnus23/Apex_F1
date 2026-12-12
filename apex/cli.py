@@ -309,6 +309,19 @@ def car(
         f"{p.cda_m2(mass):.2f}",
         f"{2 * p.k_drag_ci[0] * mass / 1.2:.2f} to {2 * p.k_drag_ci[1] * mass / 1.2:.2f}",
     )
+    if model.coast is not None:
+        cf = model.coast
+        t.add_row(
+            f"Drag area from coasting at {mass:.0f} kg (m², upper bound)",
+            f"{cf.cda_m2(mass):.2f}",
+            f"{2 * cf.k_drag_ci[0] * mass / 1.2:.2f} to {2 * cf.k_drag_ci[1] * mass / 1.2:.2f}",
+        )
+        t.add_row(
+            f"Drag area from coasting, free offset ({mass:.0f} kg, m²)",
+            f"{cf.cda_free_m2(mass):.2f}",
+            f"{2 * cf.k_drag_free_ci[0] * mass / 1.2:.2f} to "
+            f"{2 * cf.k_drag_free_ci[1] * mass / 1.2:.2f}",
+        )
     t.add_row(
         "Mechanical grip (g)",
         f"{p.mu_g / 9.81:.2f}",
@@ -333,6 +346,14 @@ def car(
             f"Held-out lap error: constant power {pc.cv_rmse_constant:.3f} m/s², "
             f"taper {pc.cv_rmse_taper:.3f} m/s²; using {p.provenance.get('power_model')} power."
         )
+    if model.coast is not None:
+        cf = model.coast
+        console.print(
+            f"Coast-down drag: {cf.n_samples} samples from {cf.n_laps} laps, "
+            f"{cf.speed_range_kmh[0]:.0f} to {cf.speed_range_kmh[1]:.0f} km/h."
+        )
+    else:
+        console.print(f"[yellow]No coast-down drag: {model.coast_note}[/yellow]")
     console.print(
         f"Lap simulator check on {data.driver_code(tels[best].lap.driver_number)} lap "
         f"{tels[best].lap.lap_number}: {check.sim_lap_time:.2f} s simulated against "
@@ -354,6 +375,16 @@ def car(
                 }
                 | {"residual_by_speed_band": model.power_curve.residual_by_band},
                 "corners": model.grip.points.to_dict(orient="records"),
+                "coast_drag": None
+                if model.coast is None
+                else model.coast.__dict__
+                | {
+                    "cda_m2": model.coast.cda_m2(mass),
+                    "cda_free_m2": model.coast.cda_free_m2(mass),
+                    "cda_free_ci_m2": [2 * x * mass / 1.2 for x in model.coast.k_drag_free_ci],
+                    "mass_kg": mass,
+                },
+                "coast_note": model.coast_note,
                 "lap_sim_check": check.__dict__,
                 "sensitivity_s_per_pct": sens,
                 "assumptions": list(ASSUMPTIONS),
@@ -440,6 +471,7 @@ def strategy(
 
     from apex.analysis.stint import (
         TyreModel,
+        drop_unphysical,
         fit_tyre_model,
         pit_window,
         rank_strategies,
@@ -480,6 +512,12 @@ def strategy(
         t.add_row(c, f"{m.offset[c]:+.2f}", f"{m.deg[c]:.3f}", f"{lo:.3f} to {hi:.3f}")
     console.print(t)
     console.print(f"Fuel and track evolution: {m.fuel:+.3f} s/lap")
+    m, dropped = drop_unphysical(m)
+    for c, d in dropped.items():
+        console.print(
+            f"[yellow]{c} excluded from plans: fitted degradation {d:+.3f} s/lap is negative, "
+            "so its laps are confounded (track evolution, restarts or too few stints).[/yellow]"
+        )
     if len(m.compounds) < 2:
         console.print("[yellow]Only one dry compound has enough laps, so no legal plan.[/yellow]")
         return

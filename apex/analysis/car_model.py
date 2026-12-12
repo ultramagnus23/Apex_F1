@@ -300,6 +300,137 @@ def fit_power_curve(
 
 
 @dataclass(frozen=True)
+class CoastConfig:
+    """Lift-off samples: throttle closed, brake off, same gear, fast enough that drag dominates."""
+
+    throttle_max: float = 2.0
+    speed_min_kmh: float = 140.0
+    window_s: float = 0.5
+    min_samples: int = 4
+    c_roll: float = 0.15
+    min_total_samples: int = 40
+    min_laps: int = 5
+
+
+def coast_samples(tel: LapTelemetry, cfg: CoastConfig | None = None) -> pd.DataFrame:
+    """Local deceleration while coasting: throttle closed, brake off, no gear change in window.
+
+    ``dv/dt = -k_drag v^2 - c_roll - d`` where ``d`` is engine braking plus energy harvest,
+    which public data cannot separate from drag. Drag read from these samples is therefore an
+    upper bound on the true drag.
+    """
+    cfg = cfg or CoastConfig()
+    c = tel.car.sort_values("t")
+    c = c[(c["t"] >= 0) & (c["t"] <= tel.lap.lap_duration)]
+    t = c["t"].to_numpy(float)
+    v = c["speed"].to_numpy(float) / 3.6
+    th = c["throttle"].to_numpy(float)
+    br = c["brake"].to_numpy(float)
+    g = c["gear"].to_numpy(float)
+    ok = (th <= cfg.throttle_max) & (br == 0)
+    rows = []
+    for i in range(len(t)):
+        if not ok[i] or v[i] < cfg.speed_min_kmh / 3.6:
+            continue
+        m = np.abs(t - t[i]) <= cfg.window_s
+        if m.sum() < cfg.min_samples or not ok[m].all() or np.ptp(g[m]) > 0:
+            continue
+        tt = t[m] - t[i]
+        slope = float(np.polyfit(tt, v[m], 1)[0])
+        rows.append((v[i], slope))
+    return pd.DataFrame(rows, columns=["v", "a"])
+
+
+def _ls_coast(v: np.ndarray, a: np.ndarray, c_roll: float) -> float:
+    x = v**2
+    return float(-(x @ (a + c_roll)) / (x @ x))
+
+
+def _ls_coast_offset(v: np.ndarray, a: np.ndarray) -> tuple[float, float]:
+    """Fit ``a = -(k v^2 + d)`` with a free constant ``d`` (engine braking, harvest, rolling)."""
+    x = np.c_[v**2, np.ones_like(v)]
+    sol = np.linalg.lstsq(x, -a, rcond=None)[0]
+    return float(sol[0]), float(sol[1])
+
+
+@dataclass(frozen=True)
+class CoastFit:
+    """Drag per unit mass from coasting. ``k_drag`` is an upper bound (see coast_samples)."""
+
+    k_drag: float
+    k_drag_ci: tuple[float, float]
+    n_samples: int
+    n_laps: int
+    mean_speed_kmh: float
+    speed_range_kmh: tuple[float, float]
+    residual_by_band: dict[str, float] = field(default_factory=dict)
+    k_drag_free: float = float("nan")  # drag when a constant decel offset is also fitted
+    k_drag_free_ci: tuple[float, float] = (float("nan"), float("nan"))
+    decel_offset: float = float("nan")  # fitted constant deceleration d [m/s^2]
+
+    def cda_m2(self, mass_kg: float, rho: float = 1.2) -> float:
+        return 2.0 * self.k_drag * mass_kg / rho
+
+    def cda_free_m2(self, mass_kg: float, rho: float = 1.2) -> float:
+        return 2.0 * self.k_drag_free * mass_kg / rho
+
+
+def fit_coast_drag(
+    per_lap: dict[str, pd.DataFrame],
+    cfg: CoastConfig | None = None,
+    n_boot: int = 500,
+    seed: int = 0,
+) -> CoastFit:
+    """Fit ``k_drag`` from coasting samples; the bootstrap resamples whole laps.
+
+    Raises ``ValueError`` when there are too few samples or laps for an interval to mean
+    anything (see ``CoastConfig.min_total_samples`` and ``min_laps``).
+    """
+    cfg = cfg or CoastConfig()
+    laps = [d for d in per_lap.values() if len(d)]
+    n = sum(len(d) for d in laps)
+    if len(laps) < cfg.min_laps or n < cfg.min_total_samples:
+        raise ValueError(
+            f"need at least {cfg.min_total_samples} coasting samples from {cfg.min_laps} laps, "
+            f"have {n} from {len(laps)}"
+        )
+    allv = np.concatenate([d["v"].to_numpy() for d in laps])
+    alla = np.concatenate([d["a"].to_numpy() for d in laps])
+    k = _ls_coast(allv, alla, cfg.c_roll)
+    rng = np.random.default_rng(seed)
+    kf, d = _ls_coast_offset(allv, alla)
+    boots = []
+    boots_free = []
+    for _ in range(n_boot):
+        pick = rng.integers(0, len(laps), len(laps))
+        bv = np.concatenate([laps[i]["v"].to_numpy() for i in pick])
+        ba = np.concatenate([laps[i]["a"].to_numpy() for i in pick])
+        boots.append(_ls_coast(bv, ba, cfg.c_roll))
+        boots_free.append(_ls_coast_offset(bv, ba)[0])
+    lo, hi = np.percentile(boots, [2.5, 97.5])
+    flo, fhi = np.percentile(boots_free, [2.5, 97.5])
+    resid = alla - (-k * allv**2 - cfg.c_roll)
+    kmh = allv * 3.6
+    bands = {}
+    for b0 in range(140, 360, 40):
+        m = (kmh >= b0) & (kmh < b0 + 40)
+        if m.sum() >= 10:
+            bands[f"{b0}-{b0 + 40}"] = float(np.mean(resid[m]))
+    return CoastFit(
+        k_drag=k,
+        k_drag_ci=(float(lo), float(hi)),
+        n_samples=n,
+        n_laps=len(laps),
+        mean_speed_kmh=float(np.mean(kmh)),
+        speed_range_kmh=(float(kmh.min()), float(kmh.max())),
+        residual_by_band=bands,
+        k_drag_free=kf,
+        k_drag_free_ci=(float(flo), float(fhi)),
+        decel_offset=d,
+    )
+
+
+@dataclass(frozen=True)
 class GripFit:
     mu_g: float
     mu_k: float
@@ -361,6 +492,8 @@ class CarModel:
     long: LongFit
     grip: GripFit
     power_curve: PowerCurveFit | None = None
+    coast: CoastFit | None = None
+    coast_note: str = ""
     assumptions: tuple[str, ...] = ASSUMPTIONS
     confounders: tuple[str, ...] = CONFOUNDERS
 
@@ -444,4 +577,11 @@ def reverse_engineer(
             mu_k_ci=grip.mu_k_ci,
             provenance=prov,
         )
-    return CarModel(driver_number, params, long, grip, curve)
+    coast: CoastFit | None = None
+    coast_note = ""
+    try:
+        per_coast = {k: coast_samples(tels[k]) for k in keys}
+        coast = fit_coast_drag(per_coast, n_boot=n_boot, seed=seed)
+    except ValueError as exc:
+        coast_note = str(exc)
+    return CarModel(driver_number, params, long, grip, curve, coast, coast_note)
