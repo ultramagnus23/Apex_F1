@@ -13,7 +13,7 @@ MODEL OUTPUT. Unofficial project, not associated with Formula 1 companies.
 
 | Command | Question it answers | Headline result (2026 Melbourne, Austin, Monza) |
 |---|---|---|
-| `apex car` | What power, drag and grip reproduce this car's telemetry? Does a simulated lap match the real one? | Simulated lap within 0.8 s of real at 4 of 6 sessions; 3.7 to 5.1 s too fast at Melbourne |
+| `apex car` | What power, drag and grip reproduce this car's telemetry? Does a simulated lap match the real one? | Simulated lap within 0.8 s at 4 of 6 sessions, but this is sensitive to one modelling choice; 3.7 to 5.1 s too fast at Melbourne |
 | `apex field` | How do the teams compare on power and drag? | Intervals overlap for every team in all six sessions, so no team is ranked |
 | `apex pace` | How fast was each driver in clean air, and how sure are we? | Held-out stint coverage 83% to 94% against a 90% target |
 | `apex strategy` | Tyre wear, best one- and two-stop plans, pit window, safety-car value | Wear is resolved at Austin (0.05 to 0.08 s/lap), not at Monza; 22 s pit loss is assumed |
@@ -35,8 +35,10 @@ samples in each race (800 kg assumed). Details in [docs/CAR_MODEL.md](docs/CAR_M
 | Monza qualifying | +0.69 s | 39 km/h | 1.65 m/s² | taper |
 | Melbourne qualifying | -3.66 s | 30 km/h | 2.41 m/s² | constant |
 
-Where it fails: Melbourne, by 3.7 to 5.1 s. The fitted grip interval there is 0.96 to 2.14 g, so the corner model is
-not pinned down. The fitted power also changes with the circuit (287 to 506 W/kg in the same generation of car), which
+Where it fails: Melbourne, by 3.7 to 5.1 s, because the grip fit is fed impossible corner values (up to 6.9 g);
+`apex car` now warns about this. Changing how corner curvature is paired with apex speed moves lap errors by 1.5 to
+10 s, so the four good matches are weak evidence that grip is right
+([details](docs/CAR_MODEL.md#why-melbourne-misses-by-37-to-51-s-dec-13)). The fitted power also changes with the circuit (287 to 506 W/kg in the same generation of car), which
 means it absorbs gradient, wind and ERS deployment and is not a property of the car.
 
 **Drag test (coast-down, race laps).** Lift-off samples give deceleration that is drag plus engine braking and energy
@@ -84,7 +86,7 @@ Requires Python 3.12 and [uv](https://docs.astral.sh/uv/).
 ```bash
 git clone https://github.com/ultramagnus23/Apex_F1.git && cd Apex_F1
 uv sync --locked
-uv run pytest -m "not network"                 # 119 tests, offline
+uv run pytest -m "not network"                 # 121 tests, offline
 uv run apex strategy --demo                    # synthetic race, no network
 
 uv run apex car 2026 Austin R                  # downloads from OpenF1 on first use, then cached

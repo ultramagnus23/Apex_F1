@@ -8,6 +8,8 @@
   (`scripts/make_readme_figures.py`).
 
 ### Fixed
+- `apex car` warns when the grip fit implies more than 5.5 g. Melbourne's 3.7 to 5.1 s lap error traced to this;
+  `scripts/grip_window_study.py` shows how sensitive every session is to the curvature pairing.
 - `apex strategy` no longer plans on a compound whose fitted wear is negative (2026 Melbourne MEDIUM fitted -0.027 s/lap
   and produced a 53-lap stint plan). The compound is excluded with a warning.
 

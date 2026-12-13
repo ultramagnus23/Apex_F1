@@ -158,3 +158,36 @@ their intervals at Melbourne and Monza; at Austin the free-offset interval is wi
 below the full-throttle lower end (0.55). The drag-only bound is 2 to 8 times larger. The honest statement is
 HYPOTHESIS: CdA is between about 0.2 and 0.6 m² at 800 kg if the offset is harvest and engine braking, and coasting
 cannot confirm that. Qualifying has 1 to 3 laps with coast samples, so the fit refuses there.
+
+## Why Melbourne misses by 3.7 to 5.1 s (Dec 13)
+
+**OBSERVED.** The simulator gains most of its time in the slow sections and in the fast section around 3,000 to 3,500 m,
+where it runs 290 to 310 km/h against a real 230 to 290. The grip fit there is fed impossible values: 6.9 g at one
+qualifying corner and 6.1 g at one race corner. The fit pairs each corner segment's minimum speed with the largest
+curvature anywhere in the segment, and in these sessions the two points are usually 12 to 48 m apart (107 m in one
+case). The inflated points push the aero term `mu_k` up, which lets the simulated car brake at about 9 g from
+300 km/h.
+
+**OBSERVED.** Restricting the curvature search to a window around the speed minimum changes the answer by seconds.
+Simulated minus real lap (`uv run python scripts/grip_window_study.py`):
+
+| Session | Whole segment (default) | 50 m | 30 m | 15 m |
+|---|---|---|---|---|
+| Melbourne R | -5.06 | -0.42 | +1.57 | +5.40 |
+| Austin R | +0.74 | +0.74 | +0.79 | +2.52 |
+| Monza R | -0.27 | -0.27 | -0.27 | +1.27 |
+| Melbourne Q | -3.66 | -3.66 | -1.61 | +1.57 |
+| Austin Q | -0.46 | -0.46 | -0.29 | +1.14 |
+| Monza Q | +0.69 | +0.69 | +1.25 | +5.06 |
+
+**UNKNOWN.** Which pairing is right. No window improves every session, and choosing one by lap-time error would be
+tuning the model to its own check, so the default is unchanged. The good lap times elsewhere are therefore weak
+evidence that the grip terms are right. `apex car` now warns when a corner implies more than 5.5 g (an assumed
+ceiling).
+
+**HYPOTHESIS for a real fix.** Curvature from a smoothed position trace at about 4 Hz is too coarse, or offset in
+distance from the car data, for corner-by-corner grip. Candidates: curvature from several pooled laps, or fitting
+grip to the whole speed trace with a friction circle. Neither is built.
+
+Also seen: the Monza qualifying pole lap's aligned speed trace integrates to 80.11 s against an official 81.79 s, so
+its speed RMSE and bias should not be trusted.

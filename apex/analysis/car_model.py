@@ -430,6 +430,24 @@ def fit_coast_drag(
     )
 
 
+MAX_PLAUSIBLE_LATERAL_G = 5.5  # ASSUMED ceiling for an F1 car; above it, suspect the data
+
+
+def grip_warning(points: pd.DataFrame, limit_g: float = MAX_PLAUSIBLE_LATERAL_G) -> str:
+    """Message naming corners whose implied lateral g is not believable, or ``""``."""
+    g = points["a_lat"] / 9.81
+    bad = points[g > limit_g]
+    if bad.empty:
+        return ""
+    names = ", ".join(
+        f"{c} {a / 9.81:.1f} g" for c, a in zip(bad["corner"], bad["a_lat"], strict=True)
+    )
+    return (
+        f"Grip fit is not trustworthy: {names} exceeds {limit_g} g. The aero grip term, braking "
+        "and the simulated lap time are all affected."
+    )
+
+
 @dataclass(frozen=True)
 class GripFit:
     mu_g: float
@@ -444,8 +462,16 @@ def corner_points(
     v_kmh: np.ndarray,
     kappa: np.ndarray,
     corners: list[Any],
+    apex_window_m: float | None = None,
 ) -> pd.DataFrame:
-    """Apex speed and lateral acceleration at each braking corner on a distance grid."""
+    """Apex speed and lateral acceleration at each braking corner on a distance grid.
+
+    By default the corner's minimum speed is paired with the largest curvature anywhere in
+    its segment, which can be tens of metres away and overstates lateral g.
+    ``apex_window_m`` restricts the curvature search to that distance either side of the
+    speed minimum. It exists for sensitivity runs: the lap-time error moves by seconds with
+    it, so no value is established (see ``docs/CAR_MODEL.md``).
+    """
     rows = []
     for c in corners:
         if c.kind != "braking":
@@ -456,7 +482,8 @@ def corner_points(
             continue
         idx = np.flatnonzero(m)
         i = idx[int(np.argmin(v_kmh[idx]))]
-        kk = float(np.max(np.abs(kappa[idx])))
+        near = idx if apex_window_m is None else idx[np.abs(s[idx] - s[i]) <= apex_window_m]
+        kk = float(np.max(np.abs(kappa[near])))
         vv = float(v_kmh[i]) / 3.6
         rows.append((c.label, vv, vv * vv * kk))
     return pd.DataFrame(rows, columns=["corner", "v", "a_lat"])

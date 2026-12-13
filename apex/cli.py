@@ -273,7 +273,7 @@ def car(
     """Reverse-engineer power, drag and grip from telemetry, then check them in a lap simulator."""
     import json
 
-    from apex.analysis.car_model import ASSUMPTIONS, reverse_engineer
+    from apex.analysis.car_model import ASSUMPTIONS, grip_warning, reverse_engineer
     from apex.analysis.compare import build_track_model
     from apex.core.align import align_lap
     from apex.core.laps import classify_laps
@@ -354,6 +354,9 @@ def car(
         )
     else:
         console.print(f"[yellow]No coast-down drag: {model.coast_note}[/yellow]")
+    warning = grip_warning(model.grip.points)
+    if warning:
+        console.print(f"[yellow]{warning}[/yellow]")
     console.print(
         f"Lap simulator check on {data.driver_code(tels[best].lap.driver_number)} lap "
         f"{tels[best].lap.lap_number}: {check.sim_lap_time:.2f} s simulated against "
@@ -385,6 +388,7 @@ def car(
                     "mass_kg": mass,
                 },
                 "coast_note": model.coast_note,
+                "grip_warning": warning,
                 "lap_sim_check": check.__dict__,
                 "sensitivity_s_per_pct": sens,
                 "assumptions": list(ASSUMPTIONS),
