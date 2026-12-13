@@ -191,3 +191,67 @@ grip to the whole speed trace with a friction circle. Neither is built.
 
 Also seen: the Monza qualifying pole lap's aligned speed trace integrates to 80.11 s against an official 81.79 s, so
 its speed RMSE and bias should not be trusted.
+
+### Pooled-lap curvature: tried, dropped (Dec 13)
+
+**OBSERVED.** Building the reference line from every valid lap instead of 10 does not change the grip fit. With the
+60 m curvature window, lap error moves by at most 0.11 s and the largest corner load by at most 0.1 g in all six
+sessions (Melbourne R: 10 laps -5.06 s and 6.1 g, all 762 laps -5.00 s and 6.0 g). The track shape is already
+settled by 10 laps.
+
+**OBSERVED.** The curvature smoothing window trades one error for another. With all laps pooled:
+
+| Session | 30 m: error, max g | 60 m (default) | 90 m |
+|---|---|---|---|
+| Melbourne R | -5.31 s, 6.4 g | -5.00 s, 6.0 g | -4.80 s, 5.5 g |
+| Austin R | -0.17 s, 4.2 g | +0.84 s, 3.8 g | +0.85 s, 3.4 g |
+| Monza R | -0.65 s, 4.5 g | -0.24 s, 4.0 g | +0.07 s, 3.7 g |
+| Melbourne Q | -4.03 s, 7.5 g | -3.69 s, 6.9 g | -3.05 s, 6.3 g |
+| Austin Q | -1.21 s, 4.7 g | -0.39 s, 4.2 g | -0.41 s, 3.8 g |
+| Monza Q | +0.36 s, 4.7 g | +0.80 s, 4.4 g | +1.03 s, 4.3 g |
+
+A wider window lowers corner loads everywhere but leaves Melbourne qualifying above 6 g and its lap 3 s fast, and at
+Monza it drops fitted mechanical grip to about 0.6 g, which is not believable either.
+
+**OBSERVED.** The speed minimum sits 13 to 24 m before the curvature peak (median per session) under every setting.
+Pooling cannot remove that offset, so it is not the fix. Defaults are unchanged. Script:
+`scripts/grip_pooling_study.py`.
+
+## The whole 2026 season (Dec 13)
+
+`uv run python scripts/season_car_study.py` runs the `apex car` field model on every finished 2026 qualifying and
+race on OpenF1 and writes [season_2026/car_model.csv](season_2026/car_model.csv). 39 of 50 sessions ran. OpenF1 has
+no laps for Sakhir, Jeddah, Las Vegas, Lusail and Yas Marina (10 sessions), and the Budapest race failed to build a
+reference line ("no position samples near s=25 m").
+
+**OBSERVED.** The simulator is too fast almost everywhere. Simulated minus real lap: median -3.8 s (-5.0%), quartiles
+-7.8% and -1.5%, range -13.1% to +3.8%. 35 of 39 sessions are too fast. Only 5 are within 1 s: Austin R and Q,
+Monza R and Q, Zandvoort R. The three circuits checked first (Melbourne, Austin, Monza) included the two best.
+
+| Worst | Error | Best | Error |
+|---|---|---|---|
+| Shanghai R | -11.93 s | Monza R | -0.27 s |
+| Shanghai Q | -10.29 s | Austin Q | -0.46 s |
+| Monte Carlo R | -10.06 s | Zandvoort R | -0.56 s |
+| São Paulo Q | -9.84 s | Monza Q | +0.69 s |
+| Monte Carlo Q | -8.83 s | Austin R | +0.74 s |
+
+Spa is the only circuit where the simulator is slow (+4.0 s Q, +1.2 s R).
+
+**OBSERVED.** Impossible corner loads are not the main cause. 7 sessions have a corner above 5.5 g, and their median
+absolute error (4.0 s) is about the same as the other 32 (3.8 s). The correlation between peak corner load and lap
+error is 0.13. Melbourne's grip problem is real but it is one of two problems.
+
+**OBSERVED.** Lap error tracks the fitted power: correlation -0.65 between percent lap error and fitted W/kg, and
+-0.90 with mean speed bias. Fitted power ranges 287 to 685 W/kg and full-throttle CdA 0.05 to 1.12 m² across the
+season, which is far wider than any real change in the car.
+
+**HYPOTHESIS.** Power is fitted to full-throttle acceleration, where 2026 cars deploy their large electric share. Over
+a whole lap that deployment is energy limited and clipped, so a constant (or speed-tapered) power applied everywhere
+gives the simulated car energy the real car does not have. This predicts the biggest errors at circuits with many
+short, hard accelerations (Monte Carlo, Shanghai, Marina Bay, Mexico City) and the smallest where long straights are
+already energy limited in the fit (Monza, Spa). It is not tested. A test: cap simulated electric energy per lap and
+see whether the season median error moves toward zero without refitting grip.
+
+**What this means.** The lap simulator is a check, not a predictor: within 1 s at 5 of 39 sessions. The fitted
+numbers are useful relative to each other within a session, not as absolute car properties across circuits.

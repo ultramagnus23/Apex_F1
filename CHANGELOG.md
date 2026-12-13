@@ -6,6 +6,9 @@
 - Coast-down drag fit (`fit_coast_drag`, shown by `apex car`): CdA from lift-off samples with a drag-only upper bound and a
   free-offset fit, bootstrap by lap, refuses below 40 samples from 5 laps. README rewritten around the commands with figures
   (`scripts/make_readme_figures.py`).
+- Whole-season check of `apex car` (`scripts/season_car_study.py`, `docs/season_2026/car_model.csv`): 39 of 50 2026
+  sessions; simulated laps a median 5% too fast, within 1 s at 5. The README car figure now shows the season.
+- `scripts/grip_pooling_study.py`: pooling every lap for curvature does not change the grip fit; defaults unchanged.
 
 ### Fixed
 - `apex car` warns when the grip fit implies more than 5.5 g. Melbourne's 3.7 to 5.1 s lap error traced to this;

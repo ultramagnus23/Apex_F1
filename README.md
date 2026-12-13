@@ -11,9 +11,9 @@ MODEL OUTPUT. Unofficial project, not associated with Formula 1 companies.
 
 ## What it does, in two minutes
 
-| Command | Question it answers | Headline result (2026 Melbourne, Austin, Monza) |
+| Command | Question it answers | Headline result (2026) |
 |---|---|---|
-| `apex car` | What power, drag and grip reproduce this car's telemetry? Does a simulated lap match the real one? | Simulated lap within 0.8 s at 4 of 6 sessions, but this is sensitive to one modelling choice; 3.7 to 5.1 s too fast at Melbourne |
+| `apex car` | What power, drag and grip reproduce this car's telemetry? Does a simulated lap match the real one? | Across 39 sessions of the 2026 season the simulated lap is a median 5% too fast, within 1 s at only 5 (Austin, Monza, Zandvoort) |
 | `apex field` | How do the teams compare on power and drag? | Intervals overlap for every team in all six sessions, so no team is ranked |
 | `apex pace` | How fast was each driver in clean air, and how sure are we? | Held-out stint coverage 83% to 94% against a 90% target |
 | `apex strategy` | Tyre wear, best one- and two-stop plans, pit window, safety-car value | Wear is resolved at Austin (0.05 to 0.08 s/lap), not at Monza; 22 s pit loss is assumed |
@@ -23,8 +23,19 @@ MODEL OUTPUT. Unofficial project, not associated with Formula 1 companies.
 
 ![car](docs/figures/car.png)
 
-Left: the fitted car driven round the real circuit, against the real lap time. Right: drag area from lift-and-coast
-samples in each race (800 kg assumed). Details in [docs/CAR_MODEL.md](docs/CAR_MODEL.md).
+Left: the fitted car driven round each 2026 circuit, against the fastest real lap
+([data](docs/season_2026/car_model.csv), `uv run python scripts/season_car_study.py`). Right: drag area from
+lift-and-coast samples in three races (800 kg assumed). Details in [docs/CAR_MODEL.md](docs/CAR_MODEL.md).
+
+**How well it predicts.** Not well enough to forecast lap times. Over 39 sessions the simulator is too fast in 35:
+median -3.8 s (-5.0%), worst Shanghai (-11.9 s) and Monte Carlo (-10.1 s), only Spa slower than real. It is within
+1 s at Austin (both sessions), Monza (both) and Zandvoort race. The error tracks fitted power (correlation -0.65),
+and fitted power swings from 287 to 685 W/kg between circuits, so power absorbs things the model leaves out. The
+leading hypothesis, not yet tested, is energy-limited electric deployment: power fitted on hard accelerations is
+then applied for the whole lap. Impossible corner loads (up to 6.9 g, which `apex car` now warns about) occur in 7
+sessions but do not explain the pattern ([details](docs/CAR_MODEL.md#the-whole-2026-season-dec-13)).
+
+The three races studied in depth:
 
 | Session | Simulated minus real lap | Speed RMSE | Held-out accel. error | Power model chosen |
 |---|---|---|---|---|
@@ -34,12 +45,6 @@ samples in each race (800 kg assumed). Details in [docs/CAR_MODEL.md](docs/CAR_M
 | Austin qualifying | -0.46 s | 28 km/h | 2.90 m/s² | constant |
 | Monza qualifying | +0.69 s | 39 km/h | 1.65 m/s² | taper |
 | Melbourne qualifying | -3.66 s | 30 km/h | 2.41 m/s² | constant |
-
-Where it fails: Melbourne, by 3.7 to 5.1 s, because the grip fit is fed impossible corner values (up to 6.9 g);
-`apex car` now warns about this. Changing how corner curvature is paired with apex speed moves lap errors by 1.5 to
-10 s, so the four good matches are weak evidence that grip is right
-([details](docs/CAR_MODEL.md#why-melbourne-misses-by-37-to-51-s-dec-13)). The fitted power also changes with the circuit (287 to 506 W/kg in the same generation of car), which
-means it absorbs gradient, wind and ERS deployment and is not a property of the car.
 
 **Drag test (coast-down, race laps).** Lift-off samples give deceleration that is drag plus engine braking and energy
 harvest. Two fits bracket the answer:

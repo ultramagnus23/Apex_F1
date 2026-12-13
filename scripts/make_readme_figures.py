@@ -1,7 +1,8 @@
 """Build the README figures (one per command) from the JSON/CSV that the commands write.
 
 Usage: uv run python scripts/make_readme_figures.py [--src out/rework] [--dst docs/figures]
-Inputs are written by ``apex car|field|pace|strategy 2026 <event> R|Q --out out/rework``.
+Inputs are written by ``apex car|field|pace|strategy 2026 <event> R|Q --out out/rework``,
+plus docs/season_2026/car_model.csv from ``scripts/season_car_study.py``.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 EVENTS = ("Melbourne", "Austin", "Monza")
+SEASON = Path("docs/season_2026/car_model.csv")
 INK, ACCENT, GREY = "#1b1b1f", "#d6361e", "#8a8f98"
 
 
@@ -27,19 +29,29 @@ def _style(ax: plt.Axes) -> None:
 
 
 def car_figure(src: Path, dst: Path) -> None:
-    """Simulated minus real lap time, and drag area from two methods, per race."""
-    fig, (a, b) = plt.subplots(1, 2, figsize=(10, 3.6), gridspec_kw={"width_ratios": [1, 1.2]})
-    labels, err = [], []
-    for sess in ("R", "Q"):
-        for ev in EVENTS:
-            d = json.loads((src / f"2026_{ev}_{sess}_field_car.json").read_text(encoding="utf-8"))
-            labels.append(f"{ev} {sess}")
-            err.append(d["lap_sim_check"]["error_s"])
-    colors = [ACCENT if abs(e) > 1.0 else INK for e in err]
-    a.barh(labels[::-1], err[::-1], color=colors[::-1])
+    """Simulated minus real lap time across the 2026 season, and coast-down drag area."""
+    fig, (a, b) = plt.subplots(1, 2, figsize=(10, 6.2), gridspec_kw={"width_ratios": [1.3, 1]})
+    season = pd.read_csv(SEASON)
+    season = season[season["ok"]]
+    order = season.groupby("event", sort=False)["date"].min().sort_values().index[::-1]
+    y = {ev: i for i, ev in enumerate(order)}
+    for sess, marker in (("Qualifying", "o"), ("Race", "s")):
+        t = season[season["session"] == sess]
+        a.scatter(
+            t["err_s"],
+            t["event"].map(y),
+            marker=marker,
+            s=22,
+            c=[ACCENT if abs(e) > 1.0 else INK for e in t["err_s"]],
+            label=sess.lower(),
+        )
+    a.set_yticks(range(len(order)), order, fontsize=8)
     a.axvline(0, color=GREY, lw=0.8)
-    a.set_xlabel("simulated minus real lap time (s)")
-    a.set_title("Lap simulator vs a real lap", loc="left", fontsize=10)
+    a.set_xlabel("simulated minus real lap time (s); red: off by more than 1 s")
+    a.set_title(
+        f"Lap simulator vs real lap, 2026 ({len(season)} sessions)", loc="left", fontsize=10
+    )
+    a.legend(frameon=False, fontsize=8, loc="lower left")
     _style(a)
     ys, lo, hi, mid = [], [], [], []
     for i, ev in enumerate(EVENTS):
@@ -54,7 +66,7 @@ def car_figure(src: Path, dst: Path) -> None:
         hi.append(ci[1] - c["cda_free_m2"])
     b.errorbar(mid, ys, xerr=[lo, hi], fmt="o", color=INK, capsize=3)
     b.set_yticks(range(len(EVENTS)), EVENTS)
-    b.set_xlabel("CdA from race coast-down (m², 800 kg assumed, 95% CI)")
+    b.set_xlabel("race coast-down CdA (m², 800 kg, 95% CI)")
     b.set_title("Drag area from coast-down", loc="left", fontsize=10)
     _style(b)
     fig.tight_layout()
