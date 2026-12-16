@@ -61,6 +61,7 @@ Thumbs.db
 out/
 
 # Local tooling
-.claude/
+.claude/*
+!.claude/skills/
 *.log
 pace_done.flag
