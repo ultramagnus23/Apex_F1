@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased (branch `phase-3/uncertainty-claims`, PR #4)
+## Unreleased (branch `phase-4/drag-and-testing`)
+
+### Added
+- Race strategy model (`apex/analysis/stint.py`, new command `apex strategy`, `docs/RACE_STRATEGY.md`): tyre
+  degradation per compound with stint-bootstrap intervals, one- and two-stop plan ranking, pit window, undercut
+  test and safety-car Monte Carlo. `--demo` runs on a synthetic race with no network.
+
+## Merged Dec 10 2026 (PR #4, branch `phase-3/uncertainty-claims`)
 
 ### Added
 - Calibrated Brownian-bridge uncertainty model, 81-configuration sensitivity analysis and a four-tag claims engine
