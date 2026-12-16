@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from apex.analysis.car_model import fit_grip, fit_longitudinal
+from apex.analysis.car_model import (
+    corner_points,
+    fit_coast_drag,
+    fit_grip,
+    fit_longitudinal,
+    grip_warning,
+)
 from apex.sim.lapsim import simulate
 from apex.sim.params import CarParams
 
@@ -170,3 +177,45 @@ def test_austin_2026_field_keeps_constant_power(austin) -> None:  # type: ignore
     assert not m.power_curve.prefer_taper
     assert m.power_curve.cv_rmse_constant - m.power_curve.cv_rmse_taper < 0.01
     assert m.params.p_eff == pytest.approx(444, abs=5)
+
+
+def _coast_laps(k: float, n_laps: int = 8, noise: float = 0.25, seed: int = 1) -> dict:
+    rng = np.random.default_rng(seed)
+    laps = {}
+    for i in range(n_laps):
+        v = rng.uniform(40, 90, 20)
+        a = -k * v**2 - 0.15 + rng.normal(0, noise, len(v))
+        laps[str(i)] = pd.DataFrame({"v": v, "a": a})
+    return laps
+
+
+def test_coast_fit_recovers_drag_with_interval() -> None:
+    fit = fit_coast_drag(_coast_laps(TRUE.k_drag), n_boot=200)
+    assert fit.k_drag == pytest.approx(TRUE.k_drag, rel=0.05)
+    lo, hi = fit.k_drag_ci
+    assert lo < fit.k_drag < hi
+    assert (hi - lo) / fit.k_drag < 0.05  # tight, not guaranteed to cover the truth on one seed
+    assert fit.cda_m2(800.0) == pytest.approx(TRUE.cda_m2(800.0), rel=0.05)
+
+
+def test_coast_fit_refuses_too_few_samples() -> None:
+    with pytest.raises(ValueError, match="coasting samples"):
+        fit_coast_drag(_coast_laps(TRUE.k_drag, n_laps=3))
+
+
+def test_apex_window_ignores_curvature_far_from_the_speed_minimum() -> None:
+    s = np.arange(0.0, 200.0, 1.0)
+    v = 100.0 + np.abs(s - 100.0)  # minimum at 100 m
+    kappa = np.full_like(s, 0.005)
+    kappa[20] = 0.05  # spike 80 m before the apex
+    corner = SimpleNamespace(kind="braking", s_start=0.0, s_end=199.0, label="C1")
+    whole = corner_points(s, v, kappa, [corner])
+    near = corner_points(s, v, kappa, [corner], apex_window_m=30.0)
+    assert whole["a_lat"].iloc[0] == pytest.approx(10 * near["a_lat"].iloc[0])
+
+
+def test_grip_warning_names_impossible_corners() -> None:
+    pts = pd.DataFrame({"corner": ["C1", "C6"], "v": [30.0, 60.0], "a_lat": [30.0, 68.0]})
+    assert "C6 6.9 g" in grip_warning(pts)
+    assert "C1" not in grip_warning(pts)
+    assert grip_warning(pts.iloc[:1]) == ""

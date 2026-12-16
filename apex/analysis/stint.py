@@ -413,6 +413,30 @@ def safety_car_value(
     return SafetyCarValue(f, x, f - x, 1 - (1 - hazard_per_lap) ** n, used / n_sims)
 
 
+def drop_unphysical(m: TyreModel) -> tuple[TyreModel, dict[str, float]]:
+    """Remove compounds whose fitted degradation is negative (tyres do not get faster with age).
+
+    A negative slope means the compound's laps are confounded, usually by when in the race it
+    ran (track evolution, a safety-car restart) or by too few stints. Planning on it would
+    recommend running that tyre for the whole race. Returns the restricted model and the
+    dropped compounds with their fitted slopes.
+    """
+    bad = {c: d for c, d in m.deg.items() if d < 0.0}
+    if not bad:
+        return m, {}
+    keep = {c: v for c, v in m.deg.items() if c not in bad}
+    return (
+        replace(
+            m,
+            deg=keep,
+            offset={c: v for c, v in m.offset.items() if c in keep},
+            cliff={c: v for c, v in m.cliff.items() if c in keep},
+            deg_ci={c: v for c, v in m.deg_ci.items() if c in keep},
+        ),
+        bad,
+    )
+
+
 def with_deg(m: TyreModel, compound: str, deg: float) -> TyreModel:
     """Copy of ``m`` with one compound's degradation replaced (for sensitivity runs)."""
     return replace(m, deg=m.deg | {compound.upper(): deg})
