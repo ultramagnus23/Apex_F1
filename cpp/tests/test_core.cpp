@@ -84,6 +84,19 @@ void test_enumeration_covers_legal_plans() {
     for (const auto& p : r.plans) check(p[0].first != p[1].first, "two different compounds");
 }
 
+void test_matrix_matches_single_runs() {
+    auto a = tyres();
+    auto b = tyres();
+    b.deg = {0.2, 0.1, 0.05};
+    const auto plans = apex::enumerate_plans(30, 3, 2, 5, 1, true);
+    const auto mat = apex::race_times_matrix({a, b}, plans, 21.0);
+    check(mat.size() == 2 * plans.size(), "one row per model");
+    for (std::size_t j = 0; j < plans.size(); ++j) {
+        check(mat[j] == apex::race_time(a, plans[j], 21.0, 0.0, {}), "row 0 equals single runs");
+        check(mat[plans.size() + j] == apex::race_time(b, plans[j], 21.0, 0.0, {}), "row 1 equals single runs");
+    }
+}
+
 void test_safety_car_never_hurts_the_flexible_plan() {
     const int n = 50, sims = 300;
     std::vector<double> u(static_cast<std::size_t>(n) * sims);
@@ -108,6 +121,7 @@ int main() {
     test_median_step_matches_numpy();
     test_race_time_counts_pit_and_out_lap();
     test_enumeration_covers_legal_plans();
+    test_matrix_matches_single_runs();
     test_safety_car_never_hurts_the_flexible_plan();
     if (failures) {
         std::printf("%d check(s) failed\n", failures);

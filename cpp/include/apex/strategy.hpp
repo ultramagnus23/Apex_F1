@@ -33,6 +33,14 @@ struct Ranked {
     std::vector<double> times;
 };
 
+// Every legal plan, in Python's enumeration order (apex.analysis.stint.enumerate_strategies).
+std::vector<Stints> enumerate_plans(int n_laps, int n_compounds, int max_stops, int min_stint, int step,
+                                    bool require_two_compounds);
+
+// Race time of every plan under every model, row-major [model][plan]. Runs on all cores.
+std::vector<double> race_times_matrix(const std::vector<TyreModel>& models, const std::vector<Stints>& plans,
+                                      double pit_loss);
+
 Ranked race_times_all(const TyreModel& m, int n_laps, int n_compounds, double pit_loss, int max_stops,
                       int min_stint, int step, bool require_two_compounds);
 

@@ -139,3 +139,20 @@ def safety_car_runs(
     rng.bit_generator.state = state
     rng.random(int(consumed))
     return np.asarray(fixed), np.asarray(flex), int(used)
+
+
+def race_times_matrix(
+    models: list[TyreModel], n_laps: int, pit_loss: float, max_stops: int, min_stint: int, step: int
+) -> tuple[list[Strategy], np.ndarray]:
+    """Race time of every legal plan under every model: shape (models, plans)."""
+    from apex.analysis.stint import Strategy
+
+    assert _ext is not None
+    comps = models[0].compounds
+    if any(m.compounds != comps for m in models):
+        raise ValueError("every model must cover the same compounds")
+    tms = [_tyres(m)[0] for m in models]
+    plans = _ext.enumerate_plans(n_laps, len(comps), max_stops, min_stint, step, True)
+    times = _ext.race_times_matrix(tms, plans, pit_loss)
+    strategies = [Strategy(tuple((comps[c], int(n)) for c, n in p)) for p in plans]
+    return strategies, np.asarray(times)

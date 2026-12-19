@@ -87,6 +87,24 @@ PYBIND11_MODULE(_apex_native, m) {
         py::arg("model"), py::arg("n_laps"), py::arg("n_compounds"), py::arg("pit_loss"), py::arg("max_stops"),
         py::arg("min_stint"), py::arg("step"), py::arg("require_two_compounds"));
 
+    m.def("enumerate_plans", &enumerate_plans, py::arg("n_laps"), py::arg("n_compounds"),
+          py::arg("max_stops"), py::arg("min_stint"), py::arg("step"), py::arg("require_two_compounds"));
+
+    m.def(
+        "race_times_matrix",
+        [](const std::vector<TyreModel>& models, const std::vector<Stints>& plans, double pit_loss) {
+            std::vector<double> t;
+            {
+                py::gil_scoped_release release;
+                t = race_times_matrix(models, plans, pit_loss);
+            }
+            py::array_t<double> out({static_cast<py::ssize_t>(models.size()), static_cast<py::ssize_t>(plans.size())});
+            std::copy(t.begin(), t.end(), out.mutable_data());
+            return out;
+        },
+        py::arg("models"), py::arg("plans"), py::arg("pit_loss"),
+        "Race time [s] of every plan under every model, shape (models, plans).");
+
     m.def(
         "safety_car_runs",
         [](const TyreModel& t, int c1, int n1, int c2, int n_laps, double pit_loss, double hazard,

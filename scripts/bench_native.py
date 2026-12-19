@@ -14,6 +14,7 @@ from collections.abc import Callable
 from typing import Any
 
 from apex.analysis.stint import Strategy, TyreModel, rank_strategies, safety_car_value
+from apex.analysis.strategy_risk import race_time_matrix
 from apex.sim import native
 from apex.sim.lapsim import sensitivities, simulate
 from apex.sim.params import CarParams
@@ -57,6 +58,10 @@ def main() -> None:
         (
             "All 1- and 2-stop plans, 57 laps",
             lambda b: rank_strategies(TYRES, 57, 22.0, top=0, backend=b),
+        ),
+        (
+            "Every plan under 10 tyre-model draws, 57 laps",
+            lambda b: race_time_matrix([TYRES] * 10, 57, 22.0, backend=b),
         ),
         (
             "Safety-car Monte Carlo, 5,000 races",

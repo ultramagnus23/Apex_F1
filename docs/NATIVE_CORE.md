@@ -11,6 +11,7 @@ C++, and the strategy work needs thousands of simulated races per decision.
 | `apex::CarParams` (`car.hpp`) | `apex.sim.params.CarParams` | Power with the speed taper, acceleration, grip, top speed |
 | `apex::simulate` (`lapsim.cpp`) | `apex.sim.lapsim.simulate` | Quasi-steady-state lap: corner limit, forward and backward passes |
 | `apex::race_time`, `race_times_all` (`strategy.cpp`) | `apex.analysis.stint.race_time`, `rank_strategies` | Race time for a plan; every legal one- and two-stop plan |
+| `apex::enumerate_plans`, `race_times_matrix` (`strategy.cpp`) | `apex.analysis.strategy_risk.race_time_matrix` | Every plan under every tyre-model draw, in parallel (OpenMP) |
 | `apex::safety_car_runs` (`strategy.cpp`) | `apex.analysis.stint.safety_car_value` | Monte Carlo races with random safety cars |
 
 The Python code stays the reference and the default. The C++ code follows it operation for operation
@@ -40,6 +41,7 @@ In code, pass `backend="native"` (fails if not built) or `backend="auto"` (uses 
 | One lap, Austin (5,419 points) | 27.3 ms | 0.35 ms | 78x |
 | Trade-off table (5 laps) | 135.5 ms | 1.76 ms | 77x |
 | All 1- and 2-stop plans, 57 laps | 589.3 ms | 207.96 ms | 3x |
+| Every plan under 10 tyre-model draws, 57 laps | 2,803.7 ms | 102.24 ms | 27x |
 | Safety-car Monte Carlo, 5,000 races | 138.6 ms | 3.14 ms | 44x |
 
 Plan ranking gains least because most of its time is spent building the Python table of plans, not
@@ -48,7 +50,6 @@ models get slow.
 
 ## Next
 
-- Run the strategy engine over the bootstrap draws of the tyre model, so each plan gets an interval
-  (the "error bars" in the v2 plan), validated against the stops teams made in 2026 races.
+- Done Dec 19: the strategy engine runs over the bootstrap draws of the tyre model ([RACE_STRATEGY.md](RACE_STRATEGY.md#decisions-under-uncertainty)).
 - Move the car-model fits (`apex/analysis/car_model.py`) only if profiling shows they matter; they run
   once per session.

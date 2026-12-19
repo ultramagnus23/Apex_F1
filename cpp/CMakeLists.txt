@@ -19,6 +19,12 @@ endif()
 add_library(apex_core STATIC src/lapsim.cpp src/strategy.cpp)
 target_include_directories(apex_core PUBLIC include)
 
+# Parallel loops over model draws when OpenMP is available; results do not depend on it.
+find_package(OpenMP)
+if(OpenMP_CXX_FOUND)
+  target_link_libraries(apex_core PUBLIC OpenMP::OpenMP_CXX)
+endif()
+
 option(APEX_BUILD_TESTS "Build the C++ unit tests" ON)
 if(APEX_BUILD_TESTS)
   enable_testing()
