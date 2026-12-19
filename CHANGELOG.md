@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased (branch `phase-4/drag-and-testing`)
+## Unreleased (branch `phase-5/cpp-core`)
+
+### Added
+- C++17 simulation core with pybind11 bindings (`cpp/`, `apex/sim/native.py`, `docs/NATIVE_CORE.md`): lap simulator,
+  race times, plan ranking and the safety-car Monte Carlo, identical to the Python reference on the same inputs.
+  `backend="native"` on the simulator and strategy functions, `apex strategy --backend native`, `scripts/build_native.py`,
+  `scripts/bench_native.py`, a `native` dependency group and a CI job that builds it and checks it against Python.
+
+## Merged into `phase-4/drag-and-testing` (PR #6), not yet on master
 
 ### Added
 - Coast-down drag fit (`fit_coast_drag`, shown by `apex car`): CdA from lift-off samples with a drag-only upper bound and a

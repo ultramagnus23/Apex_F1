@@ -36,6 +36,8 @@ dev = [
     "pre-commit==4.7.0",
 ]
 docs = ["mkdocs-material==9.8.0"]
+# C++ core bindings (cpp/, built by scripts/build_native.py); optional, the Python code is the reference.
+native = ["pybind11==2.13.6", "cmake==4.2.1"]
 
 [build-system]
 requires = ["hatchling"]

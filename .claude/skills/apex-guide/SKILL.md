@@ -11,7 +11,7 @@ Reproducible Formula 1 performance analysis from public data (OpenF1 and FastF1)
 
 ## State
 
-Phase 4 of 5 done; Phase 5 (car model, race strategy) in progress. Check open PRs before starting: PR 5 (race strategy model) and PR 6 (coast-down drag, strategy guard, README figures) were open on 16 Dec 2026. `apex/sim/` and `apex/app/` are still stubs.
+Phase 5 (Apex_F1 v2) in progress. On master: race strategy model (PR 5). PR 6 (coast-down drag, season car study, README figures) was merged into `phase-4/drag-and-testing`, not master; `phase-5/cpp-core` carries it plus the C++ core. Check open PRs before starting. `apex/app/` is still a stub.
 
 ## Setup
 
@@ -19,6 +19,13 @@ Python 3.12 exactly (`>=3.12,<3.13`) and uv.
 
 ```bash
 uv sync --locked
+```
+
+Optional C++ core (lap simulator and strategy engine, `cpp/`):
+
+```bash
+uv sync --group native
+uv run python scripts/build_native.py --test
 ```
 
 ## Run
@@ -59,4 +66,4 @@ uv run python scripts/build_dashboard.py --check
 
 The index of all of Chaitanya's repos, with what each does and how they connect, is at https://github.com/ultramagnus23/ultramagnus23/blob/main/.claude/skills/ultramagnus23-repos/SKILL.md.
 
-Last checked: 16 Dec 2026. If a command here fails, trust the README and CI over this file, then fix this file in the same PR.
+Last checked: 19 Dec 2026. If a command here fails, trust the README and CI over this file, then fix this file in the same PR.

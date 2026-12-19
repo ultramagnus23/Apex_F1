@@ -31,6 +31,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from apex.sim import native
+from apex.sim.native import Backend, use_native
+
 DRY = ("SOFT", "MEDIUM", "HARD")
 SC_PIT_FACTOR = 0.5  # a stop under a safety car costs about half, because the field is slow
 
@@ -272,12 +275,19 @@ def rank_strategies(
     min_stint: int = 5,
     step: int = 1,
     top: int = 10,
+    backend: Backend = "python",
 ) -> pd.DataFrame:
-    """Plans sorted fastest first, with ``gap_s`` to the best. ``top=0`` keeps all."""
-    rows = [
-        (s.label(), s.stops, s.pit_laps, race_time(m, s, pit_loss), s)
-        for s in enumerate_strategies(n_laps, m.compounds, max_stops, min_stint, step)
-    ]
+    """Plans sorted fastest first, with ``gap_s`` to the best. ``top=0`` keeps all.
+
+    ``backend="native"`` or ``"auto"`` sums the race times in the C++ core (same results).
+    """
+    if use_native(backend):
+        plans, times = native.all_race_times(m, n_laps, pit_loss, max_stops, min_stint, step)
+        pairs = zip(plans, times.tolist(), strict=True)
+    else:
+        plans = enumerate_strategies(n_laps, m.compounds, max_stops, min_stint, step)
+        pairs = zip(plans, (race_time(m, s, pit_loss) for s in plans), strict=True)
+    rows = [(s.label(), s.stops, s.pit_laps, t, s) for s, t in pairs]
     if not rows:
         raise ValueError("no legal strategy (need two dry compounds in the model)")
     df = pd.DataFrame(rows, columns=["plan", "stops", "pit_laps", "time_s", "strategy"])
@@ -293,9 +303,12 @@ def pit_window(
     tolerance_s: float = 1.0,
     stops: int = 1,
     min_stint: int = 5,
+    backend: Backend = "python",
 ) -> dict[str, Any]:
     """First-stop laps that keep a ``stops``-stop race within ``tolerance_s`` of its best."""
-    df = rank_strategies(m, n_laps, pit_loss, max_stops=stops, min_stint=min_stint, top=0)
+    df = rank_strategies(
+        m, n_laps, pit_loss, max_stops=stops, min_stint=min_stint, top=0, backend=backend
+    )
     df = df[df["stops"] == stops].reset_index(drop=True)
     best = float(df["time_s"].iloc[0])
     ok = df[df["time_s"] <= best + tolerance_s]
@@ -383,6 +396,7 @@ def safety_car_value(
     window: tuple[int, int] | None = None,
     n_sims: int = 2000,
     seed: int = 0,
+    backend: Backend = "python",
 ) -> SafetyCarValue:
     """Monte Carlo races with random safety cars for a one-stop ``plan``.
 
@@ -397,6 +411,12 @@ def safety_car_value(
     (c1, _), (c2, _) = plan.stints
     sc_time = m.lap_time(c1, 0, 1) * sc_lap_time_factor
     rng = np.random.default_rng(seed)
+    if use_native(backend):
+        fixed, flex, used = native.safety_car_runs(
+            m, plan, pit_loss, hazard_per_lap, sc_length, sc_lap_time_factor, lo, hi, n_sims, rng
+        )
+        f, x = float(fixed.mean()), float(flex.mean())
+        return SafetyCarValue(f, x, f - x, 1 - (1 - hazard_per_lap) ** n, used / n_sims)
     fixed, flex = np.empty(n_sims), np.empty(n_sims)
     used = 0
     for i in range(n_sims):

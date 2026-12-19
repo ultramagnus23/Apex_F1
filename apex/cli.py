@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated, cast
 
 import typer
 from rich.console import Console
 from rich.table import Table
 
 from apex import __version__
+
+if TYPE_CHECKING:
+    from apex.sim.native import Backend
 
 app = typer.Typer(help="Apex: motorsport performance intelligence.", no_args_is_help=True)
 console = Console()
@@ -469,6 +472,9 @@ def strategy(
     cache: Annotated[Path, typer.Option(help="OpenF1 cache directory")] = Path("cache/openf1"),
     offline: bool = False,
     demo: Annotated[bool, typer.Option(help="Run on a synthetic race, no network")] = False,
+    backend: Annotated[
+        str, typer.Option(help="python (reference), native (C++ core) or auto")
+    ] = "python",
 ) -> None:
     """Tyre degradation, best one- and two-stop plans, pit window and safety-car value."""
     import json
@@ -525,21 +531,24 @@ def strategy(
     if len(m.compounds) < 2:
         console.print("[yellow]Only one dry compound has enough laps, so no legal plan.[/yellow]")
         return
-    plans = rank_strategies(m, n, pit_loss, step=1, top=8)
+    bk = cast("Backend", backend)
+    plans = rank_strategies(m, n, pit_loss, step=1, top=8, backend=bk)
     p = Table(title=f"Best plans over {n} laps (pit loss {pit_loss:.1f} s ASSUMED, MODEL OUTPUT)")
     for col in ("Plan", "Stops on lap", "Gap [s]"):
         p.add_column(col, justify="right")
     for r in plans.itertuples():
         p.add_row(r.plan, ", ".join(map(str, r.pit_laps)), f"{r.gap_s:+.1f}")
     console.print(p)
-    win = pit_window(m, n, pit_loss, tolerance_s=1.0)
+    win = pit_window(m, n, pit_loss, tolerance_s=1.0, backend=bk)
     console.print(
         f"One-stop window within 1 s of best: laps {win['window'][0]} to {win['window'][1]}"
     )
     best1 = plans[plans["stops"] == 1]
     sc = None
     if not best1.empty:
-        sc = safety_car_value(m, best1.iloc[0]["strategy"], pit_loss, hazard_per_lap=sc_hazard)
+        sc = safety_car_value(
+            m, best1.iloc[0]["strategy"], pit_loss, hazard_per_lap=sc_hazard, backend=bk
+        )
         console.print(
             f"Safety car: {sc.p_any_safety_car:.0%} chance of at least one; reacting to it saves "
             f"{sc.value_s:.1f} s on average (used in {sc.p_used:.0%} of races)"

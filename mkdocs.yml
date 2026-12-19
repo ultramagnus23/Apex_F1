@@ -18,6 +18,7 @@ nav:
   - Race strategy: RACE_STRATEGY.md
   - ERS clipping: ERS_CLIPPING.md
   - Car model and lap simulator: CAR_MODEL.md
+  - C++ simulation core: NATIVE_CORE.md
   - Engineering track: ENGINEERING_TRACK.md
   - Dashboard: dashboard/index.html
   - Case study 01: CASE_STUDY_01.md
