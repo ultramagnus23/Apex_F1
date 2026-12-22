@@ -39,3 +39,29 @@ jobs:
 
       - name: Committed dashboard matches the study outputs
         run: uv run python scripts/build_dashboard.py --check
+
+  native:
+    # The C++ core (cpp/): build it, run its own tests, then check it against the Python
+    # reference (tests/unit/test_native.py, skipped in the job above where it is not built).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.21"
+          enable-cache: true
+
+      - name: Install Python and dependencies (locked, with the native group)
+        run: |
+          uv python install 3.12
+          uv sync --locked --group native
+
+      - name: Build the C++ core and run its tests
+        run: uv run --locked --group native python scripts/build_native.py --test
+
+      - name: C++ matches the Python reference
+        run: uv run --locked --group native pytest tests/unit/test_native.py -v
+
+      - name: Speed comparison
+        run: uv run --locked --group native python scripts/bench_native.py

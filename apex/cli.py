@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated, cast
 
 import typer
 from rich.console import Console
 from rich.table import Table
 
 from apex import __version__
+
+if TYPE_CHECKING:
+    from apex.sim.native import Backend
 
 app = typer.Typer(help="Apex: motorsport performance intelligence.", no_args_is_help=True)
 console = Console()
@@ -273,7 +276,7 @@ def car(
     """Reverse-engineer power, drag and grip from telemetry, then check them in a lap simulator."""
     import json
 
-    from apex.analysis.car_model import ASSUMPTIONS, reverse_engineer
+    from apex.analysis.car_model import ASSUMPTIONS, grip_warning, reverse_engineer
     from apex.analysis.compare import build_track_model
     from apex.core.align import align_lap
     from apex.core.laps import classify_laps
@@ -309,6 +312,19 @@ def car(
         f"{p.cda_m2(mass):.2f}",
         f"{2 * p.k_drag_ci[0] * mass / 1.2:.2f} to {2 * p.k_drag_ci[1] * mass / 1.2:.2f}",
     )
+    if model.coast is not None:
+        cf = model.coast
+        t.add_row(
+            f"Drag area from coasting at {mass:.0f} kg (m², upper bound)",
+            f"{cf.cda_m2(mass):.2f}",
+            f"{2 * cf.k_drag_ci[0] * mass / 1.2:.2f} to {2 * cf.k_drag_ci[1] * mass / 1.2:.2f}",
+        )
+        t.add_row(
+            f"Drag area from coasting, free offset ({mass:.0f} kg, m²)",
+            f"{cf.cda_free_m2(mass):.2f}",
+            f"{2 * cf.k_drag_free_ci[0] * mass / 1.2:.2f} to "
+            f"{2 * cf.k_drag_free_ci[1] * mass / 1.2:.2f}",
+        )
     t.add_row(
         "Mechanical grip (g)",
         f"{p.mu_g / 9.81:.2f}",
@@ -333,6 +349,17 @@ def car(
             f"Held-out lap error: constant power {pc.cv_rmse_constant:.3f} m/s², "
             f"taper {pc.cv_rmse_taper:.3f} m/s²; using {p.provenance.get('power_model')} power."
         )
+    if model.coast is not None:
+        cf = model.coast
+        console.print(
+            f"Coast-down drag: {cf.n_samples} samples from {cf.n_laps} laps, "
+            f"{cf.speed_range_kmh[0]:.0f} to {cf.speed_range_kmh[1]:.0f} km/h."
+        )
+    else:
+        console.print(f"[yellow]No coast-down drag: {model.coast_note}[/yellow]")
+    warning = grip_warning(model.grip.points)
+    if warning:
+        console.print(f"[yellow]{warning}[/yellow]")
     console.print(
         f"Lap simulator check on {data.driver_code(tels[best].lap.driver_number)} lap "
         f"{tels[best].lap.lap_number}: {check.sim_lap_time:.2f} s simulated against "
@@ -354,6 +381,17 @@ def car(
                 }
                 | {"residual_by_speed_band": model.power_curve.residual_by_band},
                 "corners": model.grip.points.to_dict(orient="records"),
+                "coast_drag": None
+                if model.coast is None
+                else model.coast.__dict__
+                | {
+                    "cda_m2": model.coast.cda_m2(mass),
+                    "cda_free_m2": model.coast.cda_free_m2(mass),
+                    "cda_free_ci_m2": [2 * x * mass / 1.2 for x in model.coast.k_drag_free_ci],
+                    "mass_kg": mass,
+                },
+                "coast_note": model.coast_note,
+                "grip_warning": warning,
                 "lap_sim_check": check.__dict__,
                 "sensitivity_s_per_pct": sens,
                 "assumptions": list(ASSUMPTIONS),
@@ -434,12 +472,16 @@ def strategy(
     cache: Annotated[Path, typer.Option(help="OpenF1 cache directory")] = Path("cache/openf1"),
     offline: bool = False,
     demo: Annotated[bool, typer.Option(help="Run on a synthetic race, no network")] = False,
+    backend: Annotated[
+        str, typer.Option(help="python (reference), native (C++ core) or auto")
+    ] = "python",
 ) -> None:
     """Tyre degradation, best one- and two-stop plans, pit window and safety-car value."""
     import json
 
     from apex.analysis.stint import (
         TyreModel,
+        drop_unphysical,
         fit_tyre_model,
         pit_window,
         rank_strategies,
@@ -480,24 +522,33 @@ def strategy(
         t.add_row(c, f"{m.offset[c]:+.2f}", f"{m.deg[c]:.3f}", f"{lo:.3f} to {hi:.3f}")
     console.print(t)
     console.print(f"Fuel and track evolution: {m.fuel:+.3f} s/lap")
+    m, dropped = drop_unphysical(m)
+    for c, d in dropped.items():
+        console.print(
+            f"[yellow]{c} excluded from plans: fitted degradation {d:+.3f} s/lap is negative, "
+            "so its laps are confounded (track evolution, restarts or too few stints).[/yellow]"
+        )
     if len(m.compounds) < 2:
         console.print("[yellow]Only one dry compound has enough laps, so no legal plan.[/yellow]")
         return
-    plans = rank_strategies(m, n, pit_loss, step=1, top=8)
+    bk = cast("Backend", backend)
+    plans = rank_strategies(m, n, pit_loss, step=1, top=8, backend=bk)
     p = Table(title=f"Best plans over {n} laps (pit loss {pit_loss:.1f} s ASSUMED, MODEL OUTPUT)")
     for col in ("Plan", "Stops on lap", "Gap [s]"):
         p.add_column(col, justify="right")
     for r in plans.itertuples():
         p.add_row(r.plan, ", ".join(map(str, r.pit_laps)), f"{r.gap_s:+.1f}")
     console.print(p)
-    win = pit_window(m, n, pit_loss, tolerance_s=1.0)
+    win = pit_window(m, n, pit_loss, tolerance_s=1.0, backend=bk)
     console.print(
         f"One-stop window within 1 s of best: laps {win['window'][0]} to {win['window'][1]}"
     )
     best1 = plans[plans["stops"] == 1]
     sc = None
     if not best1.empty:
-        sc = safety_car_value(m, best1.iloc[0]["strategy"], pit_loss, hazard_per_lap=sc_hazard)
+        sc = safety_car_value(
+            m, best1.iloc[0]["strategy"], pit_loss, hazard_per_lap=sc_hazard, backend=bk
+        )
         console.print(
             f"Safety car: {sc.p_any_safety_car:.0%} chance of at least one; reacting to it saves "
             f"{sc.value_s:.1f} s on average (used in {sc.p_used:.0%} of races)"

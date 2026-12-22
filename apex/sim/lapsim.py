@@ -24,6 +24,8 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
+from apex.sim import native
+from apex.sim.native import Backend, use_native
 from apex.sim.params import CarParams
 
 FloatArray = npt.NDArray[np.float64]
@@ -43,7 +45,12 @@ class SimResult:
         return out
 
 
-def simulate(p: CarParams, s: FloatArray, kappa: FloatArray) -> SimResult:
+def simulate(
+    p: CarParams, s: FloatArray, kappa: FloatArray, backend: Backend = "python"
+) -> SimResult:
+    """Simulate one closed lap. ``backend="native"`` or ``"auto"`` runs the C++ core instead."""
+    if use_native(backend):
+        return native.simulate(p, s, kappa)
     s = np.asarray(s, dtype=np.float64)
     k = np.abs(np.asarray(kappa, dtype=np.float64))
     n = len(s)
@@ -106,12 +113,12 @@ def validate(
 
 
 def sensitivities(
-    p: CarParams, s: FloatArray, kappa: FloatArray, step: float = 0.01
+    p: CarParams, s: FloatArray, kappa: FloatArray, step: float = 0.01, backend: Backend = "python"
 ) -> dict[str, float]:
     """Lap-time change [s] for a +1% change in each parameter (the engineer's trade-off table)."""
-    base = simulate(p, s, kappa).lap_time
+    base = simulate(p, s, kappa, backend).lap_time
     out = {}
     for name in ("p_eff", "k_drag", "mu_g", "mu_k"):
         q = replace(p, **{name: getattr(p, name) * (1 + step)})
-        out[name] = simulate(q, s, kappa).lap_time - base
+        out[name] = simulate(q, s, kappa, backend).lap_time - base
     return out

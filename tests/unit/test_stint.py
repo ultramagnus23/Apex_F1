@@ -9,6 +9,7 @@ import pytest
 from apex.analysis.stint import (
     Strategy,
     TyreModel,
+    drop_unphysical,
     enumerate_strategies,
     fit_tyre_model,
     pit_window,
@@ -133,3 +134,20 @@ def test_cli_demo(tmp_path) -> None:  # type: ignore[no-untyped-def]
     assert data["label"] == "MODEL OUTPUT"
     assert data["assumed"]["pit_loss_s"] == 22.0
     assert data["plans"][0]["gap_s"] == 0
+
+
+def test_drop_unphysical_removes_negative_degradation() -> None:
+    m = TyreModel(
+        90.0,
+        {"SOFT": 0.0, "MEDIUM": 1.0, "HARD": 0.2},
+        {"SOFT": 0.06, "MEDIUM": -0.03, "HARD": 0.04},
+        deg_ci={"SOFT": (0.0, 0.1), "MEDIUM": (-0.07, 0.0), "HARD": (0.02, 0.06)},
+    )
+    kept, dropped = drop_unphysical(m)
+    assert dropped == {"MEDIUM": -0.03}
+    assert kept.compounds == ("SOFT", "HARD")
+    assert "MEDIUM" not in kept.offset
+    assert "MEDIUM" not in kept.deg_ci
+    same, none = drop_unphysical(kept)
+    assert same is kept
+    assert none == {}
