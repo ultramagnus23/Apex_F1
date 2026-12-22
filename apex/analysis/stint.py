@@ -127,18 +127,7 @@ def _deg_index(n_drivers: int, n_compounds: int, i: int, quadratic: bool) -> int
     return n_drivers + n_compounds - 1 + i * (2 if quadratic else 1)
 
 
-def fit_tyre_model(
-    table: pd.DataFrame,
-    quadratic: bool = False,
-    min_laps_per_compound: int = 20,
-    n_boot: int = 300,
-    seed: int = 0,
-    out_lap_penalty: float = 1.0,
-) -> TyreModel:
-    """Fit from :func:`apex.analysis.pace.race_lap_table` output (clean dry laps only).
-
-    ``base`` is the median driver effect, so the model describes a typical car.
-    """
+def _prepare(table: pd.DataFrame, min_laps_per_compound: int) -> tuple[pd.DataFrame, list[str]]:
     need = {
         "driver_number",
         "lap_number",
@@ -158,11 +147,13 @@ def fit_tyre_model(
     compounds = [c for c in DRY if counts.get(c, 0) >= min_laps_per_compound]
     if not compounds:
         raise ValueError(f"no dry compound has {min_laps_per_compound} clean laps")
-    t = t[t["compound"].isin(compounds)].reset_index(drop=True)
-    drivers = sorted(int(d) for d in t["driver_number"].unique())
-    nd, nc = len(drivers), len(compounds)
-    sol = _solve(t, compounds, drivers, quadratic)
+    return t[t["compound"].isin(compounds)].reset_index(drop=True), compounds
 
+
+def _model_from(
+    sol: np.ndarray, nd: int, compounds: list[str], quadratic: bool, out_lap_penalty: float
+) -> TyreModel:
+    nc = len(compounds)
     base = float(np.median(sol[:nd]))
     offset = {compounds[0]: 0.0} | {c: float(sol[nd + i]) for i, c in enumerate(compounds[1:])}
     deg = {c: float(sol[_deg_index(nd, nc, i, quadratic)]) for i, c in enumerate(compounds)}
@@ -171,28 +162,74 @@ def fit_tyre_model(
         if quadratic
         else {}
     )
-    fuel = float(sol[-1])
+    return TyreModel(base, offset, deg, cliff, float(sol[-1]), out_lap_penalty)
 
+
+def _stint_bootstrap(
+    t: pd.DataFrame, compounds: list[str], quadratic: bool, n_boot: int, seed: int
+) -> list[tuple[np.ndarray, int]]:
+    """Refits on resampled whole stints; each entry is (solution, number of drivers)."""
     stint_id = t["driver_number"].astype(str) + "-" + t["stint_number"].astype(str)
     groups = list(t.groupby(stint_id).indices.values())
     rng = np.random.default_rng(seed)
-    boots: dict[str, list[float]] = {c: [] for c in compounds}
+    out = []
     for _ in range(n_boot):
         pick = rng.integers(0, len(groups), len(groups))
         bt = t.loc[np.concatenate([groups[i] for i in pick])]
         if any((bt["compound"] == c).sum() < 3 for c in compounds):
             continue
         bd = sorted(int(d) for d in bt["driver_number"].unique())
-        bs = _solve(bt, compounds, bd, quadratic)
+        out.append((_solve(bt, compounds, bd, quadratic), len(bd)))
+    return out
+
+
+def fit_tyre_model(
+    table: pd.DataFrame,
+    quadratic: bool = False,
+    min_laps_per_compound: int = 20,
+    n_boot: int = 300,
+    seed: int = 0,
+    out_lap_penalty: float = 1.0,
+) -> TyreModel:
+    """Fit from :func:`apex.analysis.pace.race_lap_table` output (clean dry laps only).
+
+    ``base`` is the median driver effect, so the model describes a typical car.
+    """
+    t, compounds = _prepare(table, min_laps_per_compound)
+    drivers = sorted(int(d) for d in t["driver_number"].unique())
+    nd, nc = len(drivers), len(compounds)
+    m = _model_from(
+        _solve(t, compounds, drivers, quadratic), nd, compounds, quadratic, out_lap_penalty
+    )
+    boots: dict[str, list[float]] = {c: [] for c in compounds}
+    for bs, bnd in _stint_bootstrap(t, compounds, quadratic, n_boot, seed):
         for i, c in enumerate(compounds):
-            boots[c].append(float(bs[_deg_index(len(bd), nc, i, quadratic)]))
+            boots[c].append(float(bs[_deg_index(bnd, nc, i, quadratic)]))
     deg_ci = {
         c: (float(np.percentile(v, 2.5)), float(np.percentile(v, 97.5)))
         if v
         else (float("nan"), float("nan"))
         for c, v in boots.items()
     }
-    return TyreModel(base, offset, deg, cliff, fuel, out_lap_penalty, deg_ci, len(t), len(groups))
+    n_stints = int((t["driver_number"].astype(str) + "-" + t["stint_number"].astype(str)).nunique())
+    return replace(m, deg_ci=deg_ci, n_laps=len(t), n_stints=n_stints)
+
+
+def bootstrap_tyre_models(
+    table: pd.DataFrame,
+    n_boot: int = 300,
+    seed: int = 0,
+    quadratic: bool = False,
+    min_laps_per_compound: int = 20,
+    out_lap_penalty: float = 1.0,
+) -> list[TyreModel]:
+    """Whole tyre models refitted on resampled stints (same draws as ``fit_tyre_model``'s
+    intervals for the same ``seed``). Feed them to :mod:`apex.analysis.strategy_risk`."""
+    t, compounds = _prepare(table, min_laps_per_compound)
+    return [
+        _model_from(bs, bnd, compounds, quadratic, out_lap_penalty)
+        for bs, bnd in _stint_bootstrap(t, compounds, quadratic, n_boot, seed)
+    ]
 
 
 # --------------------------------------------------------------------------- strategy

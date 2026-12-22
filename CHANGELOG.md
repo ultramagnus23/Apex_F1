@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased (branch `phase-5/cpp-core`)
+## Unreleased (branch `phase-5/strategy-risk`)
+
+### Added
+- Strategy under uncertainty (`apex/analysis/strategy_risk.py`, `apex strategy --draws N --pit-loss-sd S`): every plan
+  under bootstrap tyre models, chosen by expected loss with the chance of being best and the 90th-percentile loss;
+  first-stop window as a distribution; `backtest_stops` against real stops and `scripts/strategy_backtest.py` for a
+  season (in-sample, or `--fit-year` for out of sample). `bootstrap_tyre_models` returns the fit's bootstrap draws.
+  C++ `enumerate_plans` and `race_times_matrix` (OpenMP) run it in seconds.
+
+### Fixed
+- Table headers ending in `[s]` printed without it (rich read `[s]` as markup); they now read `(s)`.
+
+## Unreleased (branch `phase-5/cpp-core`, PR #8)
 
 ### Added
 - C++17 simulation core with pybind11 bindings (`cpp/`, `apex/sim/native.py`, `docs/NATIVE_CORE.md`): lap simulator,

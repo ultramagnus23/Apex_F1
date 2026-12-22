@@ -26,9 +26,10 @@ of the tooling.
 | Done, Dec 10 2026 | Every car in a session, ranked only where intervals separate (`apex field`): one session cannot separate the teams | Field analysis with honest intervals |
 | Done, Dec 11 2026 | Race strategy model (`apex strategy`, [RACE_STRATEGY.md](RACE_STRATEGY.md)): tyre degradation with stint-bootstrap intervals, best one- and two-stop plans, pit window, undercut test, safety-car Monte Carlo | Strategy engineering |
 | Done, Dec 19 2026 | C++ core with Python bindings ([NATIVE_CORE.md](NATIVE_CORE.md)): lap simulator and strategy engine in C++17, identical to the Python reference to the last bit, 44 to 78 times faster on the lap and the safety-car Monte Carlo; built and tested in CI | C++ and simulation tooling |
+| Done, Dec 19 2026 | Strategy under uncertainty ([RACE_STRATEGY.md](RACE_STRATEGY.md#decisions-under-uncertainty)): every plan under 300 bootstrap tyre models and a pit-loss spread, picked by expected loss with the chance of being best and a bad-day loss; first-stop window as a distribution; a season backtest against real stops (`scripts/strategy_backtest.py`, run on a laptop) | Decisions under uncertainty |
 | Jan 2027, weeks 1-2 | Pin drag on its own from lift-off and coast samples in race sessions (qualifying has too few: 7 at Austin), then refit power and the taper with drag fixed; compare with the ERS events | Simulator-to-track correlation |
 | Jan 2027, weeks 3-4 | Pool every qualifying session of the 2025 and 2026 seasons per team (needs the season data, fetched on your laptop); ranking of power, drag and grip with intervals | Season-scale analysis |
-| Feb 2027 | Fit the strategy model on every 2025 and 2026 race (laptop data) and check its pit windows against the stops teams made | Strategy validation |
+| Jan 2027 | Run `scripts/strategy_backtest.py` on 2026 (in-sample) and with `--fit-year 2025` (out of sample) on a laptop, commit the tables, and fix what they show | Strategy validation |
 | Mar 2027 | Setup trade-off tool: lap time for downforce against drag at each circuit, from the simulator | Setup and upgrade decisions |
 | Apr 2027 | Friction circle and a transient corner-entry check | Vehicle dynamics depth |
 | May 2027 | Portfolio write-ups: one short technical report per role, dashboard pages, release v1.0 | A link to send with applications |

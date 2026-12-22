@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, cast
+from typing import TYPE_CHECKING, Annotated, Any, cast
 
 import typer
 from rich.console import Console
@@ -88,7 +88,7 @@ def compare(
     path = write_comparison(cmp, data.drivers, out / name, title)
 
     t = Table(title=title)
-    for col in ("Sector", "Official Δ [s]", "Telemetry-only Δ [s]"):
+    for col in ("Sector", "Official Δ (s)", "Telemetry-only Δ (s)"):
         t.add_column(col, justify="right")
     for r in cmp.sectors.itertuples():
         t.add_row(r.sector, f"{r.official_delta:+.3f}", f"{r.unanchored_delta:+.3f}")
@@ -125,7 +125,7 @@ def pace(
     check = cross_validate(table, scheme="stint")
     title = f"{year} {data.meta.get('location', event)} {data.meta.get('session_name', session)}"
     t = Table(title=f"{title}: pace on {res.ref_compound}, fresh tyre, lap {res.ref_lap}")
-    for col in ("Driver", "Pace [s]", f"{res.ci:.0%} interval [s]", "Clean laps", "Mean rank"):
+    for col in ("Driver", "Pace (s)", f"{res.ci:.0%} interval (s)", "Clean laps", "Mean rank"):
         t.add_column(col, justify="right")
     for r in res.drivers.itertuples():
         t.add_row(
@@ -475,6 +475,16 @@ def strategy(
     backend: Annotated[
         str, typer.Option(help="python (reference), native (C++ core) or auto")
     ] = "python",
+    draws: Annotated[
+        int,
+        typer.Option(
+            help="Bootstrap tyre models for the decision under uncertainty (0: off; "
+            "C++ core recommended above a few dozen)"
+        ),
+    ] = 0,
+    pit_loss_sd: Annotated[
+        float, typer.Option(help="Spread of the pit loss per stop [s] (ASSUMED)")
+    ] = 0.0,
 ) -> None:
     """Tyre degradation, best one- and two-stop plans, pit window and safety-car value."""
     import json
@@ -515,7 +525,7 @@ def strategy(
     n = laps or int(table["lap_number"].max())
     m = fit_tyre_model(table, out_lap_penalty=out_lap)
     t = Table(title=f"{title}: tyre model from {m.n_laps} clean laps, {m.n_stints} stints")
-    for col in ("Compound", "Offset [s]", "Degradation [s/lap]", "95% interval"):
+    for col in ("Compound", "Offset (s)", "Degradation (s/lap)", "95% interval"):
         t.add_column(col, justify="right")
     for c in m.compounds:
         lo, hi = m.deg_ci[c]
@@ -534,7 +544,7 @@ def strategy(
     bk = cast("Backend", backend)
     plans = rank_strategies(m, n, pit_loss, step=1, top=8, backend=bk)
     p = Table(title=f"Best plans over {n} laps (pit loss {pit_loss:.1f} s ASSUMED, MODEL OUTPUT)")
-    for col in ("Plan", "Stops on lap", "Gap [s]"):
+    for col in ("Plan", "Stops on lap", "Gap (s)"):
         p.add_column(col, justify="right")
     for r in plans.itertuples():
         p.add_row(r.plan, ", ".join(map(str, r.pit_laps)), f"{r.gap_s:+.1f}")
@@ -553,6 +563,11 @@ def strategy(
             f"Safety car: {sc.p_any_safety_car:.0%} chance of at least one; reacting to it saves "
             f"{sc.value_s:.1f} s on average (used in {sc.p_used:.0%} of races)"
         )
+    risk = None
+    if draws > 0:
+        risk = _strategy_risk(
+            table, m, n, pit_loss, pit_loss_sd, out_lap, draws, bk, backtest=not demo
+        )
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{stem}_strategy.json"
     payload = {
@@ -564,6 +579,78 @@ def strategy(
         "plans": plans.drop(columns=["strategy"]).to_dict(orient="records"),
         "one_stop_window": list(win["window"]),
         "safety_car_value_s": sc.value_s if sc else None,
+        "uncertainty": risk,
     }
     path.write_text(json.dumps(payload, indent=1, default=float) + "\n", encoding="utf-8")
     console.print(f"Wrote {path}")
+
+
+def _strategy_risk(
+    table: Any,
+    m: Any,
+    n: int,
+    pit_loss: float,
+    pit_loss_sd: float,
+    out_lap: float,
+    n_draws: int,
+    bk: Backend,
+    backtest: bool,
+) -> dict[str, Any]:
+    from apex.analysis import strategy_risk as sr
+    from apex.analysis.stint import bootstrap_tyre_models
+
+    raw = bootstrap_tyre_models(table, n_boot=n_draws, seed=1, out_lap_penalty=out_lap)
+    kept, bad = sr.restrict_draws(raw, m.compounds)
+    plans, times = sr.race_time_matrix(kept, n, pit_loss, backend=bk)
+    times = sr.add_pit_loss_noise(plans, times, pit_loss_sd)
+    dec = sr.decide(plans, times, top=8)
+    t = Table(
+        title=f"Plans under tyre-model uncertainty ({dec.n_draws} draws, MODEL OUTPUT)",
+        caption="Loss: time behind the best plan of each draw.",
+    )
+    for col in ("Plan", "Stops on lap", "P(best)", "Expected loss (s)", "Bad day, 90% (s)"):
+        t.add_column(col, justify="right")
+    for r in dec.table.itertuples():
+        t.add_row(
+            r.plan,
+            ", ".join(map(str, r.pit_laps)),
+            f"{r.p_best:.0%}",
+            f"{r.expected_regret_s:.2f}",
+            f"{r.regret_p90_s:.2f}",
+        )
+    console.print(t)
+    if bad:
+        console.print(f"[dim]{bad} of {len(raw)} draws dropped for negative wear.[/dim]")
+    win = sr.first_stop_window(plans, times)
+    stops = ", ".join(f"{k} stop(s) {v:.0%}" for k, v in win["p_stops"].items())
+    console.print(
+        f"Best first stop: lap {win['median']:.0f}, 80% of draws in laps "
+        f"{win['window'][0]} to {win['window'][1]} ({stops})"
+    )
+    out: dict[str, Any] = {
+        "draws": dec.n_draws,
+        "draws_dropped": bad,
+        "pit_loss_sd_s": pit_loss_sd,
+        "pick": dec.pick,
+        "plans": dec.table.to_dict(orient="records"),
+        "first_stop": win,
+    }
+    if backtest:
+        try:
+            bt = sr.backtest_stops(table, win)
+        except ValueError as e:
+            console.print(f"[yellow]No backtest: {e}[/yellow]")
+        else:
+            console.print(
+                f"Backtest (in-sample: the model is fitted on this race): {bt.coverage:.0%} of "
+                f"finishers made their first stop inside the window; their median first stop was "
+                f"{bt.median_offset_laps:+.0f} laps from the model's; "
+                f"{bt.stop_count_match:.0%} made the model's most likely number of stops."
+            )
+            out["backtest"] = {
+                "coverage": bt.coverage,
+                "median_offset_laps": bt.median_offset_laps,
+                "stop_count_match": bt.stop_count_match,
+                "drivers": bt.drivers.drop(columns=["in_laps"]).to_dict(orient="records"),
+            }
+    return out

@@ -57,10 +57,9 @@ void combinations(const std::vector<int>& pool, int r, F&& f) {
 }
 }  // namespace
 
-Ranked race_times_all(const TyreModel& m, int n_laps, int n_compounds, double pit_loss, int max_stops,
-                      int min_stint, int step, bool require_two_compounds) {
-    Ranked out;
-    const std::vector<double> green;
+std::vector<Stints> enumerate_plans(int n_laps, int n_compounds, int max_stops, int min_stint, int step,
+                                    bool require_two_compounds) {
+    std::vector<Stints> out;
     std::vector<int> pool;
     for (int x = min_stint; x < n_laps - min_stint + 1; x += step) pool.push_back(x);
     for (int stops = 1; stops <= max_stops; ++stops) {
@@ -80,8 +79,7 @@ Ranked race_times_all(const TyreModel& m, int n_laps, int n_compounds, double pi
                         plan.emplace_back(seq[i], end - prev);
                         prev = end;
                     }
-                    out.times.push_back(race_time(m, plan, pit_loss, 0.0, green));
-                    out.plans.push_back(std::move(plan));
+                    out.push_back(std::move(plan));
                 });
             }
             int pos = k - 1;
@@ -89,6 +87,28 @@ Ranked race_times_all(const TyreModel& m, int n_laps, int n_compounds, double pi
             if (pos < 0) break;
         }
     }
+    return out;
+}
+
+std::vector<double> race_times_matrix(const std::vector<TyreModel>& models, const std::vector<Stints>& plans,
+                                      double pit_loss) {
+    const std::vector<double> green;
+    const std::size_t np = plans.size();
+    std::vector<double> out(models.size() * np);
+    const long nm = static_cast<long>(models.size());
+#pragma omp parallel for schedule(static)
+    for (long r = 0; r < nm; ++r) {
+        for (std::size_t j = 0; j < np; ++j)
+            out[static_cast<std::size_t>(r) * np + j] = race_time(models[r], plans[j], pit_loss, 0.0, green);
+    }
+    return out;
+}
+
+Ranked race_times_all(const TyreModel& m, int n_laps, int n_compounds, double pit_loss, int max_stops,
+                      int min_stint, int step, bool require_two_compounds) {
+    Ranked out;
+    out.plans = enumerate_plans(n_laps, n_compounds, max_stops, min_stint, step, require_two_compounds);
+    out.times = race_times_matrix({m}, out.plans, pit_loss);
     return out;
 }
 
